@@ -3,14 +3,7 @@
 	import type { HTMLAttributes } from 'svelte/elements';
 	import { cn } from '$lib/utils';
 
-	type BadgeVariant =
-		| 'default'
-		| 'secondary'
-		| 'outline'
-		| 'emerald'
-		| 'rose'
-		| 'amber'
-		| 'sky';
+	type BadgeVariant = 'default' | 'secondary' | 'outline' | 'emerald' | 'rose' | 'amber' | 'sky';
 
 	let {
 		variant = 'default',

@@ -12,7 +12,10 @@ export type RiskEvaluation = {
  * Calculate Expected Value (EV) in R units
  * EV = (P(win) * Reward) - (P(loss) * Risk)
  */
-export function calculateExpectedValue(probabilityPercent: number, riskRewardRatio: number): number {
+export function calculateExpectedValue(
+	probabilityPercent: number,
+	riskRewardRatio: number
+): number {
 	const pWin = probabilityPercent / 100;
 	const pLoss = 1 - pWin;
 	const ev = pWin * riskRewardRatio - pLoss * 1.0;

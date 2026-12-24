@@ -649,13 +649,13 @@ Strategy modular.
 
 ```ts
 interface Strategy {
-  name: string;
+	name: string;
 
-  detect(context: MarketContext): Setup | null;
+	detect(context: MarketContext): Setup | null;
 
-  score(setup: Setup): number;
+	score(setup: Setup): number;
 
-  calculateRisk(setup: Setup): RiskModel;
+	calculateRisk(setup: Setup): RiskModel;
 }
 ```
 
@@ -695,28 +695,28 @@ Signal
 
 Initial model:
 
-| Component | Weight |
-|---|---:|
-| Trend | 20% |
-| Structure | 20% |
-| Momentum | 15% |
-| Volume | 15% |
-| Derivatives | 10% |
-| Order Flow | 10% |
-| Volatility | 10% |
-| **Total** | **100%** |
+| Component   |   Weight |
+| ----------- | -------: |
+| Trend       |      20% |
+| Structure   |      20% |
+| Momentum    |      15% |
+| Volume      |      15% |
+| Derivatives |      10% |
+| Order Flow  |      10% |
+| Volatility  |      10% |
+| **Total**   | **100%** |
 
 Type:
 
 ```ts
 type SignalScore = {
-  trend: number;
-  structure: number;
-  momentum: number;
-  volume: number;
-  derivatives: number;
-  orderFlow: number;
-  volatility: number;
+	trend: number;
+	structure: number;
+	momentum: number;
+	volume: number;
+	derivatives: number;
+	orderFlow: number;
+	volatility: number;
 };
 ```
 
@@ -724,13 +724,13 @@ Formula awal:
 
 ```ts
 const score =
-  trend * 0.20 +
-  structure * 0.20 +
-  momentum * 0.15 +
-  volume * 0.15 +
-  derivatives * 0.10 +
-  orderFlow * 0.10 +
-  volatility * 0.10;
+	trend * 0.2 +
+	structure * 0.2 +
+	momentum * 0.15 +
+	volume * 0.15 +
+	derivatives * 0.1 +
+	orderFlow * 0.1 +
+	volatility * 0.1;
 ```
 
 Bobot tersebut hanya baseline.
@@ -964,20 +964,14 @@ Buat adapter:
 
 ```ts
 interface ExchangeAdapter {
-  getMarkets(): Promise<Market[]>;
-  getCandles(
-    symbol: string,
-    timeframe: string
-  ): Promise<Candle[]>;
+	getMarkets(): Promise<Market[]>;
+	getCandles(symbol: string, timeframe: string): Promise<Candle[]>;
 
-  getFundingRate(symbol: string): Promise<number>;
+	getFundingRate(symbol: string): Promise<number>;
 
-  getOpenInterest(symbol: string): Promise<OpenInterest>;
+	getOpenInterest(symbol: string): Promise<OpenInterest>;
 
-  subscribeMarket(
-    symbol: string,
-    callback: (data: MarketUpdate) => void
-  ): () => void;
+	subscribeMarket(symbol: string, callback: (data: MarketUpdate) => void): () => void;
 }
 ```
 
@@ -1027,10 +1021,10 @@ Example:
 // market.svelte.ts
 
 export const market = $state({
-  symbols: [],
-  selectedSymbol: 'BTCUSDT',
-  timeframe: '1h',
-  connected: false
+	symbols: [],
+	selectedSymbol: 'BTCUSDT',
+	timeframe: '1h',
+	connected: false
 });
 ```
 
@@ -1038,10 +1032,10 @@ Scanner:
 
 ```ts
 export const scanner = $state({
-  minScore: 70,
-  minProbability: 60,
-  direction: 'all',
-  sortBy: 'score'
+	minScore: 70,
+	minProbability: 60,
+	direction: 'all',
+	sortBy: 'score'
 });
 ```
 
@@ -1049,11 +1043,9 @@ Derived:
 
 ```ts
 const filteredSignals = $derived(
-  signals.filter(
-    signal =>
-      signal.score >= scanner.minScore &&
-      signal.probability >= scanner.minProbability
-  )
+	signals.filter(
+		(signal) => signal.score >= scanner.minScore && signal.probability >= scanner.minProbability
+	)
 );
 ```
 
@@ -1065,15 +1057,15 @@ const filteredSignals = $derived(
 
 ```ts
 type Candle = {
-  symbol: string;
-  timeframe: string;
-  timestamp: number;
+	symbol: string;
+	timeframe: string;
+	timestamp: number;
 
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  volume: number;
+	open: number;
+	high: number;
+	low: number;
+	close: number;
+	volume: number;
 };
 ```
 
@@ -1081,32 +1073,28 @@ type Candle = {
 
 ```ts
 type Signal = {
-  id: string;
-  symbol: string;
-  timeframe: string;
+	id: string;
+	symbol: string;
+	timeframe: string;
 
-  direction:
-    | 'LONG'
-    | 'SHORT'
-    | 'WAIT'
-    | 'NO_TRADE';
+	direction: 'LONG' | 'SHORT' | 'WAIT' | 'NO_TRADE';
 
-  score: number;
-  probability: number;
-  expectancy: number;
+	score: number;
+	probability: number;
+	expectancy: number;
 
-  entry: number;
-  stopLoss: number;
-  takeProfit: number;
+	entry: number;
+	stopLoss: number;
+	takeProfit: number;
 
-  riskReward: number;
+	riskReward: number;
 
-  strategy: string;
+	strategy: string;
 
-  reasons: string[];
-  risks: string[];
+	reasons: string[];
+	risks: string[];
 
-  createdAt: number;
+	createdAt: number;
 };
 ```
 

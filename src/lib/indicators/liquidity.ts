@@ -35,7 +35,7 @@ export function detectLiquiditySweep(
 		if (targetHigh.index < len - 3) {
 			for (const c of recentCandles) {
 				const isWickSweep = c.high > targetHigh.price && c.close < targetHigh.price;
-				const isSignificantWick = (c.high - Math.max(c.open, c.close)) > (c.high - c.low) * 0.35;
+				const isSignificantWick = c.high - Math.max(c.open, c.close) > (c.high - c.low) * 0.35;
 
 				if (isWickSweep && isSignificantWick) {
 					return {
@@ -57,7 +57,7 @@ export function detectLiquiditySweep(
 		if (targetLow.index < len - 3) {
 			for (const c of recentCandles) {
 				const isWickSweep = c.low < targetLow.price && c.close > targetLow.price;
-				const isSignificantWick = (Math.min(c.open, c.close) - c.low) > (c.high - c.low) * 0.35;
+				const isSignificantWick = Math.min(c.open, c.close) - c.low > (c.high - c.low) * 0.35;
 
 				if (isWickSweep && isSignificantWick) {
 					return {

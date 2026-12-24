@@ -37,7 +37,9 @@ export const BreakoutStrategy: Strategy = {
 				reasons.push(`Momentum expansion (RSI ${currentRsi.toFixed(1)})`);
 
 				if (derivatives && derivatives.priceChangePercent24h > 0) {
-					reasons.push(`24h Price momentum positive (+${derivatives.priceChangePercent24h.toFixed(2)}%)`);
+					reasons.push(
+						`24h Price momentum positive (+${derivatives.priceChangePercent24h.toFixed(2)}%)`
+					);
 				}
 
 				const stopLoss = Math.max(res - 0.8 * atr, currentPrice - 1.5 * atr);
@@ -53,7 +55,10 @@ export const BreakoutStrategy: Strategy = {
 					stopLoss: roundPrice(stopLoss, currentPrice),
 					takeProfit: roundPrice(takeProfit, currentPrice),
 					riskReward: 2.0,
-					confidence: Math.min(92, Math.round(55 + (hasVolume ? 20 : 5) + (currentRsi > 60 ? 15 : 10))),
+					confidence: Math.min(
+						92,
+						Math.round(55 + (hasVolume ? 20 : 5) + (currentRsi > 60 ? 15 : 10))
+					),
 					reasons,
 					risks
 				};
@@ -84,7 +89,10 @@ export const BreakoutStrategy: Strategy = {
 					stopLoss: roundPrice(stopLoss, currentPrice),
 					takeProfit: roundPrice(takeProfit, currentPrice),
 					riskReward: 2.0,
-					confidence: Math.min(92, Math.round(55 + (hasVolume ? 20 : 5) + (currentRsi < 40 ? 15 : 10))),
+					confidence: Math.min(
+						92,
+						Math.round(55 + (hasVolume ? 20 : 5) + (currentRsi < 40 ? 15 : 10))
+					),
 					reasons,
 					risks
 				};

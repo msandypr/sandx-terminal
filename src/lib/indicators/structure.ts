@@ -28,7 +28,10 @@ export type MarketStructureResult = {
 /**
  * Detect swing points and market structure (Higher Highs, Lower Lows, BOS, CHoCH)
  */
-export function analyzeMarketStructure(candles: Candle[], lookback: number = 2): MarketStructureResult {
+export function analyzeMarketStructure(
+	candles: Candle[],
+	lookback: number = 2
+): MarketStructureResult {
 	const len = candles.length;
 	const swingHighs: SwingPoint[] = [];
 	const swingLows: SwingPoint[] = [];

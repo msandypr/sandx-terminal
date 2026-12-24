@@ -8,6 +8,6 @@
 	} = $props();
 </script>
 
-<aside class="hidden lg:flex w-60 shrink-0 flex-col border-r border-zinc-800 bg-zinc-950 p-3">
+<aside class="hidden w-60 shrink-0 flex-col border-r border-zinc-800 bg-zinc-950 p-3 lg:flex">
 	<NavigationContent {onOpenSearch} />
 </aside>

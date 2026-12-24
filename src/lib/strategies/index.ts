@@ -5,10 +5,7 @@ import type { Strategy, StrategySetup } from './types';
 import { TrendContinuationStrategy } from './trend-continuation';
 import { BreakoutStrategy } from './breakout';
 
-export const activeStrategies: Strategy[] = [
-	TrendContinuationStrategy,
-	BreakoutStrategy
-];
+export const activeStrategies: Strategy[] = [TrendContinuationStrategy, BreakoutStrategy];
 
 /**
  * Run all active strategies and pick the setup with the highest confidence

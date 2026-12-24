@@ -13,7 +13,7 @@
 </script>
 
 <div
-	class={cn('flex flex-col space-y-1.5 p-4 border-b border-zinc-800/60', className)}
+	class={cn('flex flex-col space-y-1.5 border-b border-zinc-800/60 p-4', className)}
 	{...restProps}
 >
 	{@render children?.()}

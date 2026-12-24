@@ -1,6 +1,7 @@
 <div align="center">
 
 # ⚡ SANDX Terminal
+
 ### Institutional Crypto Intelligence & Quantitative Signal Engine
 
 [![SvelteKit](https://img.shields.io/badge/SvelteKit-2.x-orange.svg?style=flat-square&logo=svelte)](https://kit.svelte.dev/)
@@ -21,6 +22,7 @@ An institutional-grade crypto futures screener and quantitative trade execution 
 ## 🌟 Key Features
 
 ### 📈 High-Performance Price Charting
+
 - **Lightweight Charts v5**: Ultra-fast candlestick and volume charting with zero lag.
 - **Dual-Pane Layout**: Dedicated sub-pane for **RSI (14)** with overbought (70) and oversold (30) reference thresholds.
 - **Indicator Overlays**: Instant toggles for **EMA 20** (Sky), **EMA 50** (Violet), and **EMA 200** (Amber).
@@ -28,6 +30,7 @@ An institutional-grade crypto futures screener and quantitative trade execution 
 - **Header Timeframe Switcher**: Integrated `15M`, `1H`, `4H`, and `1D` pills with real-time market regime badge.
 
 ### 🧠 Quantitative Signal Engine
+
 - **Directional Bias**: Actionable `LONG`, `SHORT`, or `WAIT / NO TRADE` setups.
 - **Confluence Scoring (0–100)**: Evaluates 5 quantitative dimensions:
   1. **Trend & Structure**: Price vs EMA 20/50/200 & swing highs/lows.
@@ -39,46 +42,52 @@ An institutional-grade crypto futures screener and quantitative trade execution 
 - **Precise Order Invalidation**: ATR-backed Stop-Loss to prevent arbitrary stop hunts.
 
 ### 🌐 Multi-Timeframe Consensus Matrix (MTF)
+
 - Cross-evaluates trend, structure, and momentum across **15M**, **1H**, **4H**, and **1D**.
 - Protects traders against counter-trend false breakouts on lower timeframes.
 
 ### 🏛️ Institutional Alpha & Order Flow
+
 - **Open Interest (OI)** & 24h OI percentage delta.
 - **Funding Rate & Annualized APR** with market crowding indicators.
 - **Predicted Liquidation Clusters**: Highlighting where short squeezes and long cascades are likely to trigger.
 - **Aggressive Taker Delta**: Volume delta tracking buy vs sell market aggression.
 
 ### ⚡ Rapid Coin Switcher & Fuzzy Search (`⌘K`)
+
 - Instant search across all Bybit Linear USDT Perpetual pairs.
 - Volume-ranked pairs (`Top Gainers`, `Top Losers`, `All Pairs`).
 - Keyboard-accessible list navigation with full arrow key navigation and Enter selection.
 - Personal persistent **Watchlist** with quick toggle stars.
 
 ### 📚 Interactive Playbook & Documentation (`/guide`)
+
 - Built-in comprehensive trading manual explaining every indicator, EV formula, market regime, and risk mitigation rule.
 
 ---
 
 ## 🛠️ Tech Stack
 
-| Layer | Technology |
-|---|---|
-| **Frontend Framework** | [SvelteKit 2](https://kit.svelte.dev/) + [Svelte 5](https://svelte.dev/) (Runes `$state`, `$derived`, `$effect`, `$bindable`) |
-| **Styling & UI** | [TailwindCSS v4](https://tailwindcss.com/) (`@tailwindcss/vite`), [Lucide Svelte](https://lucide.dev/) |
-| **Charting** | [Lightweight Charts v5.2](https://tradingview.github.io/lightweight-charts/) |
-| **Market Data** | [Bybit V5 Linear WebSocket](https://bybit-exchange.github.io/docs/v5/websocket/public/linear) + REST API |
-| **Database & ORM** | [SQLite](https://www.sqlite.org/) via [`better-sqlite3`](https://github.com/WiseLibs/better-sqlite3) + [Drizzle ORM](https://orm.drizzle.team/) |
-| **Testing** | [Vitest](https://vitest.dev/) (Unit & Component tests) |
-| **Runtime & Bundler** | [Bun](https://bun.sh/) + [Vite 8](https://vitejs.dev/) |
+| Layer                  | Technology                                                                                                                                      |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Frontend Framework** | [SvelteKit 2](https://kit.svelte.dev/) + [Svelte 5](https://svelte.dev/) (Runes `$state`, `$derived`, `$effect`, `$bindable`)                   |
+| **Styling & UI**       | [TailwindCSS v4](https://tailwindcss.com/) (`@tailwindcss/vite`), [Lucide Svelte](https://lucide.dev/)                                          |
+| **Charting**           | [Lightweight Charts v5.2](https://tradingview.github.io/lightweight-charts/)                                                                    |
+| **Market Data**        | [Bybit V5 Linear WebSocket](https://bybit-exchange.github.io/docs/v5/websocket/public/linear) + REST API                                        |
+| **Database & ORM**     | [SQLite](https://www.sqlite.org/) via [`better-sqlite3`](https://github.com/WiseLibs/better-sqlite3) + [Drizzle ORM](https://orm.drizzle.team/) |
+| **Testing**            | [Vitest](https://vitest.dev/) (Unit & Component tests)                                                                                          |
+| **Runtime & Bundler**  | [Bun](https://bun.sh/) + [Vite 8](https://vitejs.dev/)                                                                                          |
 
 ---
 
 ## 🚀 Quick Start
 
 ### Prerequisites
+
 - [Bun](https://bun.sh/) (version 1.1+ recommended) or Node.js 20+
 
 ### 1. Clone & Install
+
 ```bash
 git clone https://github.com/msandypr/sandx-crypto-terminal.git
 cd sandx-crypto-terminal
@@ -86,42 +95,50 @@ bun install
 ```
 
 ### 2. Environment Setup
+
 Create a `.env` file from the example:
+
 ```bash
 cp .env.example .env
 ```
+
 Default `.env` values:
+
 ```env
 DATABASE_URL="local.db"
 PORT=5173
 ```
 
 ### 3. Initialize Database
+
 Initialize the SQLite database schema with Drizzle:
+
 ```bash
 bun run db:push
 ```
 
 ### 4. Start Development Server
+
 ```bash
 bun run dev
 ```
+
 Open your browser and navigate to `http://localhost:5173`.
 
 ---
 
 ## 💻 Available Scripts
 
-| Command | Description |
-|---|---|
-| `bun run dev` | Starts the Vite development server with HMR |
-| `bun run build` | Compiles production-ready client & SSR assets |
-| `bun run preview` | Previews the production build locally |
-| `bun run check` | Runs SvelteKit sync & TypeScript type validation |
-| `bun run test` | Executes all Vitest unit tests |
-| `bun run lint` | Checks code formatting and ESLint rules |
-| `bun run format` | Auto-formats code with Prettier |
-| `bun run db:push` | Pushes Drizzle schema directly to `local.db` |
+| Command             | Description                                         |
+| ------------------- | --------------------------------------------------- |
+| `bun run dev`       | Starts the Vite development server with HMR         |
+| `bun run build`     | Compiles production-ready client & SSR assets       |
+| `bun run preview`   | Previews the production build locally               |
+| `bun run check`     | Runs SvelteKit sync & TypeScript type validation    |
+| `bun run test`      | Executes all Vitest unit tests                      |
+| `bun run lint`      | Checks code formatting and ESLint rules             |
+| `bun run format`    | Auto-formats code with Prettier                     |
+| `bun run db:push`   | Pushes Drizzle schema directly to `local.db`        |
 | `bun run db:studio` | Launches Drizzle Studio GUI for database inspection |
 
 ---
@@ -183,6 +200,7 @@ flowchart TD
 ```
 
 ### Risk / Reward Rules
+
 1. **Never Trade Without Invalidation**: Stop-Loss is placed outside structural swing highs/lows and buffered by ATR volatility.
 2. **Minimum 1.5R Expected Reward**: Setups with less than 1.5R potential are classified as `WAIT`.
 3. **Multi-Timeframe Protection**: If the 4H/1D trend opposes a 15M trigger, the signal score is penalized to prevent counter-trend traps.
@@ -191,12 +209,12 @@ flowchart TD
 
 ## ⌨️ Keyboard Shortcuts
 
-| Shortcut | Action |
-|---|---|
-| <kbd>⌘</kbd> + <kbd>K</kbd> / <kbd>Ctrl</kbd> + <kbd>K</kbd> | Open Coin Search modal |
-| <kbd>↑</kbd> / <kbd>↓</kbd> | Navigate search coin list |
-| <kbd>Enter</kbd> | Select active coin |
-| <kbd>Esc</kbd> | Close modal / dismiss overlay |
+| Shortcut                                                     | Action                        |
+| ------------------------------------------------------------ | ----------------------------- |
+| <kbd>⌘</kbd> + <kbd>K</kbd> / <kbd>Ctrl</kbd> + <kbd>K</kbd> | Open Coin Search modal        |
+| <kbd>↑</kbd> / <kbd>↓</kbd>                                  | Navigate search coin list     |
+| <kbd>Enter</kbd>                                             | Select active coin            |
+| <kbd>Esc</kbd>                                               | Close modal / dismiss overlay |
 
 ---
 
