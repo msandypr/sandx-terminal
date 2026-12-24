@@ -161,7 +161,15 @@ function resolveTimeToX(
 		logical = lo + frac;
 	}
 
-	return timeScale.logicalToCoordinate(logical as Logical);
+	// Lightweight Charts v5 returns 0 for non-integer logical indices, so interpolate between integers.
+	const i0 = Math.floor(logical);
+	const frac = logical - i0;
+	const x0 = timeScale.logicalToCoordinate(i0 as Logical);
+	if (x0 === null) return null;
+	if (frac === 0) return x0;
+	const x1 = timeScale.logicalToCoordinate((i0 + 1) as Logical);
+	if (x1 === null) return x0;
+	return x0 + (x1 - x0) * frac;
 }
 
 /**
@@ -245,8 +253,8 @@ export class SessionShadingPrimitive implements ISeriesPrimitive<Time> {
 
 				const x1 = resolveTimeToX(startSec, timeScale, this.candleSecs, tfSec);
 				const x2 = resolveTimeToX(endSec, timeScale, this.candleSecs, tfSec);
-				if (x1 === null || x2 === null) continue;
-				if (x2 <= 0 || x1 >= canvasWidth) continue;
+				if (x1 === null || x2 === null || !Number.isFinite(x1) || !Number.isFinite(x2)) continue;
+				if (x2 <= x1 || x2 <= 0 || x1 >= canvasWidth) continue;
 
 				bands.push({
 					x1,
