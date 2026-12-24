@@ -4,8 +4,10 @@ import {
 	computeIndicators,
 	detectRsiDivergence,
 	detectLiquiditySweep,
+	findOrderBlocks,
 	getNearestUnmitigatedFvg
 } from '../indicators';
+import { computeIctBias } from '../analysis/ict';
 import { detectMarketRegime } from '../analysis/regime';
 import { detectTradingSession } from '../analysis/session';
 import { calculateDeltaOi, type BybitOiPoint } from '../analysis/oi';
@@ -78,6 +80,8 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 	);
 
 	const nearestFvg = getNearestUnmitigatedFvg(candles);
+	const orderBlocks = findOrderBlocks(candles, 120);
+	const ictBias = computeIctBias(candles, indicators.structure, null);
 	const session = detectTradingSession(candles[candles.length - 1].timestamp);
 	const deltaOi = calculateDeltaOi(oiHistory, candles);
 
@@ -115,7 +119,9 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 			regime,
 			derivatives,
 			htfBias,
-			institutional
+			institutional,
+			ictBias,
+			orderBlocks
 		);
 
 		const currentPrice = candles[candles.length - 1].close;
@@ -169,7 +175,9 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 		regime,
 		derivatives,
 		htfBias,
-		institutional
+		institutional,
+		ictBias,
+		orderBlocks
 	);
 
 	const riskEval = evaluateRiskAndNoTrade(setup, scoreBreakdown, htfConflict);
@@ -177,8 +185,32 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 	let direction: SignalDirection = setup.direction;
 	const reasons = [...setup.reasons];
 	const risks = [...setup.risks];
+	let hardBlockReason: string | null = null;
+	let waitGateReason: string | null = null;
 
-	// Add institutional confluence reasons & risks
+	const slDistPct =
+		setup.entry > 0 ? (Math.abs(setup.entry - setup.stopLoss) / setup.entry) * 100 : 0;
+	if (slDistPct < 0.35) {
+		hardBlockReason = `Stop Loss terlalu rapat (${slDistPct.toFixed(2)}%), rawan tersapu noise wick`;
+	}
+
+	if (indicators.latest.rvol !== null && indicators.latest.rvol < 0.7) {
+		waitGateReason = `Volume sepi (RVol ${indicators.latest.rvol}x < 0.7x), tunggu partisipasi pasar`;
+	}
+
+	if (ictBias) {
+		if (setup.direction === 'LONG' && ictBias.zone === 'DISCOUNT') {
+			reasons.push('ICT: Entry berada di zona Discount (bawah EQ 50%)');
+		} else if (setup.direction === 'LONG' && ictBias.zone === 'PREMIUM') {
+			risks.push('ICT: Entry di zona Premium (atas EQ 50%), rawan pullback');
+		} else if (setup.direction === 'SHORT' && ictBias.zone === 'PREMIUM') {
+			reasons.push('ICT: Entry berada di zona Premium (atas EQ 50%)');
+		} else if (setup.direction === 'SHORT' && ictBias.zone === 'DISCOUNT') {
+			risks.push('ICT: Entry di zona Discount (bawah EQ 50%), rawan pantulan');
+		}
+	}
+
+	// Add institutional confluence reasons & enforce counter-signal gates.
 	if (setup.direction === 'LONG') {
 		if (deltaOi.type === 'LONG_BUILDUP') {
 			reasons.push(`Delta OI confirms Long Buildup (+${deltaOi.deltaOiPercent}% OI)`);
@@ -186,12 +218,14 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 			risks.push(
 				`Pump driven by Short Covering/Squeeze (${deltaOi.deltaOiPercent}% OI), vulnerable to sharp rejection`
 			);
+			waitGateReason ??= 'Kenaikan didorong Short Covering (bukan uang baru)';
 		}
 
 		if (divergence.type === 'HIDDEN_BULLISH') {
 			reasons.push(`Hidden Bullish Divergence active (strong trend continuation confluence)`);
 		} else if (divergence.type === 'REGULAR_BEARISH') {
 			risks.push(`Regular Bearish Divergence present (momentum exhaustion warning)`);
+			waitGateReason ??= 'Ada Regular Bearish Divergence berlawanan';
 		}
 
 		if (liquiditySweep.type === 'BULLISH_SFP') {
@@ -202,6 +236,7 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 			risks.push(
 				`Bearish SFP overhead: Upper wick rejection at $${formatPrice(liquiditySweep.sweepLevel)}`
 			);
+			hardBlockReason ??= 'Terdeteksi Bearish SFP (sweep atas gagal)';
 		}
 	} else if (setup.direction === 'SHORT') {
 		if (deltaOi.type === 'SHORT_BUILDUP') {
@@ -210,24 +245,37 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 			risks.push(
 				`Drop driven by Long Liquidation flush (${deltaOi.deltaOiPercent}% OI), watch for absorption bounce`
 			);
+			waitGateReason ??= 'Penurunan didorong Long Liquidation (rawan pantulan)';
 		}
 
 		if (divergence.type === 'HIDDEN_BEARISH') {
 			reasons.push(`Hidden Bearish Divergence active (strong trend continuation confluence)`);
 		} else if (divergence.type === 'REGULAR_BULLISH') {
 			risks.push(`Regular Bullish Divergence present (downward momentum loss)`);
+			waitGateReason ??= 'Ada Regular Bullish Divergence berlawanan';
 		}
 
 		if (liquiditySweep.type === 'BEARISH_SFP') {
 			reasons.push(
 				`Bearish SFP detected: High swept and rejected at $${formatPrice(liquiditySweep.sweepLevel)}`
 			);
+		} else if (liquiditySweep.type === 'BULLISH_SFP') {
+			risks.push(
+				`Bullish SFP below: Lower wick reclaimed at $${formatPrice(liquiditySweep.sweepLevel)}`
+			);
+			hardBlockReason ??= 'Terdeteksi Bullish SFP (sweep bawah ditolak)';
 		}
 	}
 
 	if (!riskEval.isValid) {
 		direction = 'NO_TRADE';
 		risks.unshift(`Filter rejected: ${riskEval.rejectionReason}`);
+	} else if (hardBlockReason) {
+		direction = 'NO_TRADE';
+		risks.unshift(`Filter rejected: ${hardBlockReason}`);
+	} else if (waitGateReason) {
+		direction = 'WAIT';
+		risks.unshift(waitGateReason);
 	} else if (scoreBreakdown.total < 70) {
 		direction = 'WAIT';
 		reasons.unshift('Setup forming but Quality Score below ideal threshold (70)');

@@ -14,7 +14,13 @@ export const TrendContinuationStrategy: Strategy = {
 	): StrategySetup | null {
 		if (candles.length < 50) return null;
 
-		const currentPrice = candles[candles.length - 1].close;
+		const lastCandle = candles[candles.length - 1];
+		const currentPrice = lastCandle.close;
+		const body = Math.abs(lastCandle.close - lastCandle.open);
+		const lowerWick = Math.min(lastCandle.open, lastCandle.close) - lastCandle.low;
+		const upperWick = lastCandle.high - Math.max(lastCandle.open, lastCandle.close);
+		const hasBullishConfirm = lastCandle.close > lastCandle.open || lowerWick >= body * 0.6;
+		const hasBearishConfirm = lastCandle.close < lastCandle.open || upperWick >= body * 0.6;
 		const { ema20, ema50, rsi, atr, rvol } = indicators.latest;
 		const structure = indicators.structure;
 
@@ -34,7 +40,7 @@ export const TrendContinuationStrategy: Strategy = {
 			const distToEma50 = Math.abs(currentPrice - ema50);
 			const isNearEma = distToEma20 <= 1.5 * atr || distToEma50 <= 1.5 * atr;
 
-			if (isNearEma && currentRsi >= 40 && currentRsi <= 68) {
+			if (isNearEma && hasBullishConfirm && currentRsi >= 40 && currentRsi <= 68) {
 				reasons.push('Price in healthy pullback zone near EMA 20/50');
 				reasons.push(`Trend regime is ${regime.description}`);
 				reasons.push(`Structure shows ${structure.structureLabel}`);
@@ -57,9 +63,9 @@ export const TrendContinuationStrategy: Strategy = {
 					}
 				}
 
-				// Calculate SL: Recent swing low or (EMA50 - 1.2 * ATR)
+				// Calculate SL: Recent swing low or (EMA50 - 1.2 * ATR), with a 0.35% noise floor.
 				const refLow = structure.nearestSupport ?? Math.min(ema50, currentPrice - 1.5 * atr);
-				const stopLoss = Math.min(refLow, currentPrice - 1.2 * atr);
+				const stopLoss = Math.min(refLow, currentPrice - 1.2 * atr, currentPrice * 0.9965);
 				const riskDistance = currentPrice - stopLoss;
 
 				if (riskDistance <= 0) return null;
@@ -105,7 +111,7 @@ export const TrendContinuationStrategy: Strategy = {
 			const distToEma50 = Math.abs(currentPrice - ema50);
 			const isNearEma = distToEma20 <= 1.5 * atr || distToEma50 <= 1.5 * atr;
 
-			if (isNearEma && currentRsi >= 32 && currentRsi <= 60) {
+			if (isNearEma && hasBearishConfirm && currentRsi >= 32 && currentRsi <= 60) {
 				reasons.push('Price retesting dynamic resistance at EMA 20/50');
 				reasons.push(`Trend regime is ${regime.description}`);
 				reasons.push(`Structure shows ${structure.structureLabel}`);
@@ -126,7 +132,7 @@ export const TrendContinuationStrategy: Strategy = {
 				}
 
 				const refHigh = structure.nearestResistance ?? Math.max(ema50, currentPrice + 1.5 * atr);
-				const stopLoss = Math.max(refHigh, currentPrice + 1.2 * atr);
+				const stopLoss = Math.max(refHigh, currentPrice + 1.2 * atr, currentPrice * 1.0035);
 				const riskDistance = stopLoss - currentPrice;
 
 				if (riskDistance <= 0) return null;

@@ -1,6 +1,35 @@
 import { fetchAndCacheKlines } from './exchange';
 import { generateSignal } from '../signal/generator';
-import type { ExchangeId, Timeframe } from '../types/market';
+import type { Candle, ExchangeId, Timeframe } from '../types/market';
+
+const ROUND_TRIP_FEE_RATE = 0.0008; // 0.04% taker per side including basic slippage
+const LOSS_COOLDOWN_BARS = 3;
+
+function resampleHtfCandles(candles: Candle[], groupSize = 4): Candle[] {
+	const out: Candle[] = [];
+	for (let i = 0; i + groupSize <= candles.length; i += groupSize) {
+		const chunk = candles.slice(i, i + groupSize);
+		let high = -Infinity;
+		let low = Infinity;
+		let volume = 0;
+		for (const c of chunk) {
+			if (c.high > high) high = c.high;
+			if (c.low < low) low = c.low;
+			volume += c.volume;
+		}
+		out.push({
+			symbol: chunk[0].symbol,
+			timeframe: 'htf',
+			timestamp: chunk[0].timestamp,
+			open: chunk[0].open,
+			high,
+			low,
+			close: chunk[chunk.length - 1].close,
+			volume
+		});
+	}
+	return out;
+}
 
 export type BacktestParams = {
 	symbol: string;
@@ -87,6 +116,7 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 	let currentPnlPercent = 0;
 	let peakEquityR = 0;
 	let maxDrawdownR = 0;
+	let cooldownUntilIndex = -1;
 
 	// Initial equity point
 	equityCurve.push({
@@ -118,7 +148,6 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 		if (activeTrade) {
 			const holdingBars = i - activeTrade.entryIndex;
 			let isClosed = false;
-			let status: 'WIN' | 'LOSS' | 'TIMEOUT' = 'TIMEOUT';
 			let exitPrice = currentCandle.close;
 			let rMultiple = 0;
 			let pnlPercent = 0;
@@ -127,7 +156,6 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 				// Stop Loss hit
 				if (currentCandle.low <= activeTrade.stopLoss) {
 					isClosed = true;
-					status = 'LOSS';
 					exitPrice = activeTrade.stopLoss;
 					rMultiple = -1.0;
 					pnlPercent =
@@ -136,7 +164,6 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 				// Take Profit hit
 				else if (currentCandle.high >= activeTrade.takeProfit) {
 					isClosed = true;
-					status = 'WIN';
 					exitPrice = activeTrade.takeProfit;
 					rMultiple = activeTrade.riskReward;
 					pnlPercent =
@@ -148,7 +175,6 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 					exitPrice = currentCandle.close;
 					const riskDist = activeTrade.entryPrice - activeTrade.stopLoss;
 					rMultiple = riskDist > 0 ? (exitPrice - activeTrade.entryPrice) / riskDist : 0;
-					status = rMultiple > 0 ? 'WIN' : 'LOSS';
 					pnlPercent = ((exitPrice - activeTrade.entryPrice) / activeTrade.entryPrice) * 100;
 				}
 			} else {
@@ -156,7 +182,6 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 				// Stop Loss hit
 				if (currentCandle.high >= activeTrade.stopLoss) {
 					isClosed = true;
-					status = 'LOSS';
 					exitPrice = activeTrade.stopLoss;
 					rMultiple = -1.0;
 					pnlPercent =
@@ -165,7 +190,6 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 				// Take Profit hit
 				else if (currentCandle.low <= activeTrade.takeProfit) {
 					isClosed = true;
-					status = 'WIN';
 					exitPrice = activeTrade.takeProfit;
 					rMultiple = activeTrade.riskReward;
 					pnlPercent =
@@ -177,12 +201,22 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 					exitPrice = currentCandle.close;
 					const riskDist = activeTrade.stopLoss - activeTrade.entryPrice;
 					rMultiple = riskDist > 0 ? (activeTrade.entryPrice - exitPrice) / riskDist : 0;
-					status = rMultiple > 0 ? 'WIN' : 'LOSS';
 					pnlPercent = ((activeTrade.entryPrice - exitPrice) / activeTrade.entryPrice) * 100;
 				}
 			}
 
 			if (isClosed) {
+				const riskDist = Math.abs(activeTrade.entryPrice - activeTrade.stopLoss);
+				const riskPct = activeTrade.entryPrice > 0 ? riskDist / activeTrade.entryPrice : 0.01;
+				const feeR = riskPct > 0 ? ROUND_TRIP_FEE_RATE / riskPct : 0;
+				rMultiple -= feeR;
+				pnlPercent -= ROUND_TRIP_FEE_RATE * 100;
+				const status: 'WIN' | 'LOSS' = rMultiple > 0 ? 'WIN' : 'LOSS';
+
+				if (status === 'LOSS') {
+					cooldownUntilIndex = i + LOSS_COOLDOWN_BARS;
+				}
+
 				currentEquityR += rMultiple;
 				currentPnlPercent += pnlPercent;
 
@@ -227,13 +261,15 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 			}
 		}
 
-		// Look for new setup if flat (not in position)
-		if (!activeTrade) {
+		// Look for new setup if flat and past post-loss cooldown.
+		if (!activeTrade && i >= cooldownUntilIndex) {
 			const historicalSlice = candles.slice(0, i + 1);
+			const htfCandles = resampleHtfCandles(historicalSlice, 4);
 			const signal = generateSignal({
 				symbol,
 				timeframe,
-				candles: historicalSlice
+				candles: historicalSlice,
+				htfCandles: htfCandles.length >= 30 ? htfCandles : null
 			});
 
 			if (

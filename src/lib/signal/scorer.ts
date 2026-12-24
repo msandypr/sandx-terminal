@@ -1,13 +1,14 @@
 import type { Candle, DerivativesData, InstitutionalAlpha } from '../types/market';
-import type { ComputedIndicators } from '../indicators';
+import type { ComputedIndicators, OrderBlockZone } from '../indicators';
 import type { RegimeAnalysisResult } from '../analysis/regime';
+import type { IctBiasSummary } from '../analysis/ict';
 import type { SignalScoreBreakdown } from '../types/signal';
 
 /**
  * Score market conditions according to PRD section 16 weights:
  * Trend (20%), Structure (20%), Momentum (15%), Volume (15%),
  * Derivatives (10%), Volatility (10%), Consensus (10%)
- * Plus institutional alpha bonuses (Delta OI, Divergence, SFP, Killzones).
+ * Plus ICT dealing range, Order Block / FVG proximity, Delta OI, Divergence, SFP, and Killzones.
  */
 export function calculateSignalScore(
 	direction: 'LONG' | 'SHORT',
@@ -16,11 +17,14 @@ export function calculateSignalScore(
 	regime: RegimeAnalysisResult,
 	derivatives?: DerivativesData | null,
 	htfBias?: 'BULLISH' | 'BEARISH' | 'NEUTRAL',
-	institutional?: InstitutionalAlpha | null
+	institutional?: InstitutionalAlpha | null,
+	ictBias?: IctBiasSummary | null,
+	orderBlocks?: OrderBlockZone[]
 ): SignalScoreBreakdown {
 	const currentPrice = candles[candles.length - 1].close;
-	const { ema20, ema50, ema200, rsi, rvol } = indicators.latest;
+	const { ema20, ema50, ema200, rsi, atr, rvol } = indicators.latest;
 	const structure = indicators.structure;
+	const proximityUnit = atr && atr > 0 ? atr : currentPrice * 0.01;
 
 	// 1. Trend Score (20 pts max)
 	let trendScore = 0;
@@ -48,7 +52,12 @@ export function calculateSignalScore(
 			structureScore = Math.min(structureScore, 25); // Resistance rejected with fakeout
 		}
 
-		if (institutional?.nearestFvg?.type === 'BULLISH' && !institutional.nearestFvg.isMitigated) {
+		// Only award FVG bonus when price is actually near the unmitigated zone.
+		if (
+			institutional?.nearestFvg?.type === 'BULLISH' &&
+			!institutional.nearestFvg.isMitigated &&
+			Math.abs(currentPrice - institutional.nearestFvg.midpoint) <= 1.2 * proximityUnit
+		) {
 			structureScore = Math.min(100, structureScore + 10);
 		}
 	} else {
@@ -62,10 +71,50 @@ export function calculateSignalScore(
 			structureScore = Math.min(structureScore, 25);
 		}
 
-		if (institutional?.nearestFvg?.type === 'BEARISH' && !institutional.nearestFvg.isMitigated) {
+		if (
+			institutional?.nearestFvg?.type === 'BEARISH' &&
+			!institutional.nearestFvg.isMitigated &&
+			Math.abs(currentPrice - institutional.nearestFvg.midpoint) <= 1.2 * proximityUnit
+		) {
 			structureScore = Math.min(100, structureScore + 10);
 		}
 	}
+
+	// ICT Dealing Range (Premium/Discount) & nearby Order Block alignment.
+	if (ictBias) {
+		if (direction === 'LONG') {
+			if (ictBias.zone === 'DISCOUNT') structureScore += 8;
+			else if (ictBias.zone === 'PREMIUM') structureScore -= 10;
+		} else {
+			if (ictBias.zone === 'PREMIUM') structureScore += 8;
+			else if (ictBias.zone === 'DISCOUNT') structureScore -= 10;
+		}
+	}
+
+	if (orderBlocks && orderBlocks.length > 0) {
+		const unmit = orderBlocks.filter((b) => !b.isMitigated);
+		const nearAligned = unmit.some(
+			(b) =>
+				b.type === (direction === 'LONG' ? 'BULLISH' : 'BEARISH') &&
+				Math.abs(currentPrice - b.midpoint) <= 1.2 * proximityUnit
+		);
+		const nearOpposingAhead = unmit.some((b) => {
+			if (direction === 'LONG') {
+				return (
+					b.type === 'BEARISH' &&
+					b.bottom >= currentPrice &&
+					b.bottom - currentPrice <= 0.8 * proximityUnit
+				);
+			}
+			return (
+				b.type === 'BULLISH' && b.top <= currentPrice && currentPrice - b.top <= 0.8 * proximityUnit
+			);
+		});
+		if (nearAligned) structureScore += 6;
+		if (nearOpposingAhead) structureScore -= 10;
+	}
+
+	structureScore = Math.min(100, Math.max(0, structureScore));
 
 	// 3. Momentum Score (15 pts max)
 	let momentumScore: number;

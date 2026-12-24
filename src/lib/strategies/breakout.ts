@@ -14,7 +14,8 @@ export const BreakoutStrategy: Strategy = {
 	): StrategySetup | null {
 		if (candles.length < 50) return null;
 
-		const currentPrice = candles[candles.length - 1].close;
+		const lastCandle = candles[candles.length - 1];
+		const currentPrice = lastCandle.close;
 		const prevPrice = candles[candles.length - 2].close;
 		const { rsi, atr, rvol } = indicators.latest;
 		const structure = indicators.structure;
@@ -25,13 +26,14 @@ export const BreakoutStrategy: Strategy = {
 		const risks: string[] = [];
 		const currentRsi = rsi ?? 50;
 
-		// Bullish Breakout
+		// Bullish Breakout: require volume confirmation and a bullish candle body.
 		if (structure.nearestResistance) {
 			const res = structure.nearestResistance;
 			const isBreaking = currentPrice > res && prevPrice <= res * 1.002;
-			const hasVolume = rvol && rvol >= 1.25;
+			const hasVolume = rvol !== null && rvol >= 1.25;
+			const isBullBody = lastCandle.close > lastCandle.open;
 
-			if (isBreaking && currentRsi >= 55 && currentRsi <= 78) {
+			if (isBreaking && hasVolume && isBullBody && currentRsi >= 55 && currentRsi <= 76) {
 				reasons.push(`Clean breakout above key resistance ($${formatPrice(res)})`);
 				if (hasVolume) reasons.push(`Confirmed by high relative volume (${rvol}x)`);
 				reasons.push(`Momentum expansion (RSI ${currentRsi.toFixed(1)})`);
@@ -65,13 +67,14 @@ export const BreakoutStrategy: Strategy = {
 			}
 		}
 
-		// Bearish Breakdown
+		// Bearish Breakdown: require volume confirmation and a bearish candle body.
 		if (structure.nearestSupport) {
 			const sup = structure.nearestSupport;
 			const isBreakingDown = currentPrice < sup && prevPrice >= sup * 0.998;
-			const hasVolume = rvol && rvol >= 1.25;
+			const hasVolume = rvol !== null && rvol >= 1.25;
+			const isBearBody = lastCandle.close < lastCandle.open;
 
-			if (isBreakingDown && currentRsi <= 45 && currentRsi >= 22) {
+			if (isBreakingDown && hasVolume && isBearBody && currentRsi <= 45 && currentRsi >= 24) {
 				reasons.push(`Decisive breakdown below key support ($${formatPrice(sup)})`);
 				if (hasVolume) reasons.push(`Confirmed by elevated selling volume (${rvol}x)`);
 				reasons.push(`Bearish momentum breakdown (RSI ${currentRsi.toFixed(1)})`);
