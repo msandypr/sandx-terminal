@@ -24,6 +24,9 @@ export type CandleUpdate = Candle & {
 
 export class LiveMarketWebSocket {
 	private ws: WebSocket | null = null;
+	private sse: EventSource | null = null;
+	private useSseFallback = false;
+	private wsOpenedOnce = false;
 	private exchange: ExchangeId;
 	private symbol: string;
 	private timeframe: Timeframe;
@@ -63,12 +66,19 @@ export class LiveMarketWebSocket {
 		this.cleanup();
 		this.setStatus('CONNECTING');
 
+		if (this.useSseFallback) {
+			this.connectSseRelay();
+			return;
+		}
+
 		const url = this.buildWsUrl();
+		this.wsOpenedOnce = false;
 
 		try {
 			this.ws = new WebSocket(url);
 
 			this.ws.onopen = () => {
+				this.wsOpenedOnce = true;
 				this.setStatus('CONNECTED');
 				if (this.exchange === 'bybit_perp') {
 					this.subscribeBybitTopics();
@@ -77,32 +87,83 @@ export class LiveMarketWebSocket {
 			};
 
 			this.ws.onmessage = (event) => {
-				try {
-					const msg = JSON.parse(event.data);
-					if (this.exchange === 'bybit_perp') {
-						this.handleBybitMessage(msg);
-					} else {
-						this.handleBinanceMessage(msg);
-					}
-				} catch (err) {
-					console.error('[Live WS Parse Error]', err);
-				}
+				this.handleRawPayload(event.data);
 			};
 
-			this.ws.onerror = (e) => {
-				console.warn(`[${this.exchange} WS Error]`, e);
-				this.setStatus('ERROR');
+			this.ws.onerror = () => {
+				// Fall back to server SSE relay if direct browser WebSocket is blocked.
+				if (!this.wsOpenedOnce) {
+					this.useSseFallback = true;
+					this.connectSseRelay();
+				} else {
+					this.setStatus('ERROR');
+				}
 			};
 
 			this.ws.onclose = () => {
 				this.subscribedTopics = [];
+				if (!this.wsOpenedOnce && !this.useSseFallback) {
+					this.useSseFallback = true;
+					this.connectSseRelay();
+					return;
+				}
+				if (!this.sse) {
+					this.setStatus('DISCONNECTED');
+					this.scheduleReconnect();
+				}
+			};
+		} catch {
+			this.useSseFallback = true;
+			this.connectSseRelay();
+		}
+	}
+
+	private connectSseRelay() {
+		this.cleanup();
+		this.setStatus('CONNECTING');
+
+		const params = new URLSearchParams({
+			symbol: this.symbol,
+			timeframe: this.timeframe,
+			exchange: this.exchange
+		});
+
+		try {
+			const es = new EventSource(`/api/market/stream?${params.toString()}`);
+			this.sse = es;
+
+			es.addEventListener('status', (ev) => {
+				const state = (ev as MessageEvent).data;
+				if (state === 'connected') this.setStatus('CONNECTED');
+				else if (state === 'error') this.setStatus('ERROR');
+				else if (state === 'disconnected') this.setStatus('DISCONNECTED');
+			});
+
+			es.onmessage = (ev) => {
+				if (this.status !== 'CONNECTED') this.setStatus('CONNECTED');
+				this.handleRawPayload(ev.data);
+			};
+
+			es.onerror = () => {
 				this.setStatus('DISCONNECTED');
 				this.scheduleReconnect();
 			};
-		} catch (err) {
-			console.warn(`[${this.exchange} WS Connect Exception]`, err);
+		} catch {
 			this.setStatus('ERROR');
 			this.scheduleReconnect();
+		}
+	}
+
+	private handleRawPayload(raw: string) {
+		try {
+			const msg = JSON.parse(raw);
+			if (this.exchange === 'bybit_perp') {
+				this.handleBybitMessage(msg);
+			} else {
+				this.handleBinanceMessage(msg);
+			}
+		} catch {
+			// Ignore malformed upstream frame.
 		}
 	}
 
@@ -112,11 +173,11 @@ export class LiveMarketWebSocket {
 		}
 		const lower = this.symbol.toLowerCase();
 		const interval = mapTimeframeToBinance(this.timeframe);
-		const host =
+		const baseUrl =
 			this.exchange === 'binance_spot'
-				? 'wss://stream.binance.com:9443'
-				: 'wss://fstream.binance.com';
-		return `${host}/stream?streams=${lower}@ticker/${lower}@kline_${interval}`;
+				? 'wss://stream.binance.com:9443/stream'
+				: 'wss://fstream.binance.com/market/stream';
+		return `${baseUrl}?streams=${lower}@ticker/${lower}@kline_${interval}`;
 	}
 
 	private handleBinanceMessage(msg: { stream?: string; data?: Record<string, unknown> }) {
@@ -253,10 +314,14 @@ export class LiveMarketWebSocket {
 		if (this.timeframe === tf) return;
 		this.timeframe = tf;
 
-		if (this.exchange === 'bybit_perp' && this.ws && this.ws.readyState === WebSocket.OPEN) {
+		if (
+			!this.useSseFallback &&
+			this.exchange === 'bybit_perp' &&
+			this.ws &&
+			this.ws.readyState === WebSocket.OPEN
+		) {
 			this.subscribeBybitTopics();
 		} else {
-			// Binance stream name is part of the WebSocket URL, so reconnect for the new interval.
 			this.connect();
 		}
 	}
@@ -291,6 +356,10 @@ export class LiveMarketWebSocket {
 			this.ws.onclose = null;
 			this.ws.close();
 			this.ws = null;
+		}
+		if (this.sse) {
+			this.sse.close();
+			this.sse = null;
 		}
 	}
 }
