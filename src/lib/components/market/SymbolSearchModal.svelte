@@ -59,7 +59,7 @@
 			});
 			setTimeout(() => {
 				searchInputEl?.focus();
-			}, 50);
+			}, 40);
 		} else if (!open) {
 			wasOpen = false;
 		}
@@ -130,16 +130,14 @@
 	function scrollSelectedIntoView() {
 		setTimeout(() => {
 			const el = document.getElementById(`symbol-item-${selectedIndex}`);
-			if (el) {
-				el.scrollIntoView({ block: 'nearest' });
-			}
+			el?.scrollIntoView({ block: 'nearest' });
 		}, 10);
 	}
 </script>
 
 {#if isOpen}
 	<div
-		class="animate-in fade-in fixed inset-0 z-50 flex items-start justify-center bg-black/80 p-4 pt-16 backdrop-blur-sm sm:pt-20"
+		class="fixed inset-0 z-50 flex items-start justify-center bg-black/65 p-4 pt-16 sm:pt-24"
 		onclick={(e) => {
 			if (e.target === e.currentTarget) isOpen = false;
 		}}
@@ -149,72 +147,75 @@
 		role="dialog"
 		tabindex="-1"
 		aria-modal="true"
+		aria-label="Cari simbol pasar"
 	>
 		<div
-			class="flex max-h-[82vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 text-xs text-zinc-200 shadow-2xl"
+			class="flex max-h-[80vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-white/[0.12] bg-[#1c1c1e] text-[#f5f5f7] shadow-2xl"
 		>
-			<!-- Header / Search Bar -->
-			<div class="flex items-center gap-3 border-b border-zinc-800 px-4 py-3">
-				<Search class="h-4 w-4 text-zinc-400" />
+			<div class="flex items-center gap-3 border-b border-white/[0.08] px-4 py-3.5">
+				<Search class="h-4.5 w-4.5 text-[#8e8e93]" aria-hidden="true" />
 				<input
 					bind:this={searchInputEl}
 					type="text"
 					value={searchQuery}
 					oninput={handleSearchInput}
 					onkeydown={handleInputKeyDown}
-					placeholder="Search symbol (e.g. ETH, SOL, DOGE, PENGU, PEPE)..."
-					class="w-full bg-transparent text-sm text-zinc-100 placeholder-zinc-500 outline-none focus:ring-0"
+					placeholder="Cari pair (BTC, ETH, SOL, DOGE)..."
+					aria-label="Cari simbol pair"
+					class="w-full border-0 bg-transparent p-0 text-[15px] text-white placeholder-[#8e8e93] outline-none focus:ring-0"
 				/>
 				<button
+					type="button"
 					onclick={() => (isOpen = false)}
-					class="rounded-md p-1 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-white"
+					class="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.08] text-[#98989d] transition-colors hover:bg-white/[0.14] hover:text-white focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none"
+					aria-label="Tutup pencarian"
 				>
-					<X class="h-4 w-4" />
+					<X class="h-4 w-4" aria-hidden="true" />
 				</button>
 			</div>
 
-			<!-- Filter Tabs -->
-			<div
-				class="flex items-center gap-2 border-b border-zinc-800/80 bg-zinc-900/40 px-4 py-2 text-[11px]"
-			>
-				<span class="text-[10px] font-medium text-zinc-500 uppercase">Filter:</span>
-				<button
-					onclick={() => (activeFilter = 'ALL')}
-					class="rounded-md px-2.5 py-0.5 font-medium transition-colors {activeFilter === 'ALL'
-						? 'bg-zinc-100 text-zinc-900'
-						: 'text-zinc-400 hover:text-zinc-200'}"
-				>
-					All Linear Pairs
-				</button>
-				<button
-					onclick={() => (activeFilter = 'GAINERS')}
-					class="rounded-md px-2.5 py-0.5 font-medium transition-colors {activeFilter === 'GAINERS'
-						? 'border border-emerald-500/30 bg-emerald-500/20 text-emerald-300'
-						: 'text-zinc-400 hover:text-zinc-200'}"
-				>
-					Top Gainers
-				</button>
-				<button
-					onclick={() => (activeFilter = 'LOSERS')}
-					class="rounded-md px-2.5 py-0.5 font-medium transition-colors {activeFilter === 'LOSERS'
-						? 'border border-rose-500/30 bg-rose-500/20 text-rose-300'
-						: 'text-zinc-400 hover:text-zinc-200'}"
-				>
-					Top Losers
-				</button>
+			<div class="flex items-center justify-between border-b border-white/[0.08] px-4 py-2.5">
+				<div class="inline-flex rounded-lg bg-[#2c2c2e] p-0.5 text-[12px]">
+					<button
+						type="button"
+						onclick={() => (activeFilter = 'ALL')}
+						class="rounded-md px-3 py-1 font-medium transition-colors {activeFilter === 'ALL'
+							? 'bg-[#48484a] text-white'
+							: 'text-[#98989d] hover:text-white'}"
+					>
+						Semua
+					</button>
+					<button
+						type="button"
+						onclick={() => (activeFilter = 'GAINERS')}
+						class="rounded-md px-3 py-1 font-medium transition-colors {activeFilter === 'GAINERS'
+							? 'bg-[#30d158]/20 text-[#30d158]'
+							: 'text-[#98989d] hover:text-white'}"
+					>
+						Naik
+					</button>
+					<button
+						type="button"
+						onclick={() => (activeFilter = 'LOSERS')}
+						class="rounded-md px-3 py-1 font-medium transition-colors {activeFilter === 'LOSERS'
+							? 'bg-[#ff453a]/20 text-[#ff453a]'
+							: 'text-[#98989d] hover:text-white'}"
+					>
+						Turun
+					</button>
+				</div>
 
-				<span class="ml-auto font-mono text-[10px] text-zinc-500">
+				<span class="text-[11px] font-medium text-[#8e8e93]">
 					{EXCHANGE_META[marketStore.exchange].label}
 				</span>
 			</div>
 
-			<!-- Symbol List with Full-Row Click Target -->
-			<div class="max-h-[420px] flex-1 divide-y divide-zinc-800/60 overflow-y-auto p-1">
+			<div class="max-h-[420px] flex-1 overflow-y-auto p-1.5">
 				{#if loading && symbolsList.length === 0}
-					<div class="py-12 text-center text-zinc-500">Loading pairs from Bybit...</div>
+					<div class="py-12 text-center text-[13px] text-[#8e8e93]">Memuat daftar pair...</div>
 				{:else if filteredSymbols.length === 0}
-					<div class="py-12 text-center text-zinc-500">
-						No matching symbol found for "{searchQuery}".
+					<div class="py-12 text-center text-[13px] text-[#8e8e93]">
+						Tidak ada pair cocok untuk "{searchQuery}".
 					</div>
 				{:else}
 					{#each filteredSymbols as item, index (item.symbol)}
@@ -230,12 +231,12 @@
 									selectSymbol(item.symbol);
 								}
 							}}
-							class="flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2.5 transition-colors select-none active:scale-[0.99] {selectedIndex ===
+							class="flex w-full items-center justify-between rounded-xl px-3 py-2.5 transition-colors select-none {selectedIndex ===
 							index
-								? 'bg-zinc-800/90 ring-1 ring-zinc-600/80'
+								? 'bg-[#0a84ff]/20 ring-1 ring-[#0a84ff]/60'
 								: marketStore.symbol === item.symbol
-									? 'border border-zinc-700/60 bg-zinc-800/60'
-									: 'hover:bg-zinc-900/80 active:bg-zinc-800/60'}"
+									? 'bg-[#2c2c2e]'
+									: 'hover:bg-white/[0.05]'}"
 						>
 							<div class="flex items-center gap-3">
 								<button
@@ -248,39 +249,42 @@
 											marketStore.addToWatchlist(item.symbol);
 										}
 									}}
-									class="cursor-pointer p-1 text-zinc-600 transition-colors hover:text-amber-400"
-									title="Toggle Watchlist"
+									class="rounded p-1 text-[#8e8e93] transition-colors hover:text-[#ffd60a]"
+									aria-label="Toggle watchlist {item.symbol}"
 								>
 									<Star
 										class="h-3.5 w-3.5 {marketStore.watchlist.includes(item.symbol)
-											? 'fill-amber-400 text-amber-400'
+											? 'fill-[#ffd60a] text-[#ffd60a]'
 											: ''}"
+										aria-hidden="true"
 									/>
 								</button>
 								<div class="flex flex-col text-left">
-									<div class="flex items-center gap-1.5 font-mono font-bold text-zinc-100">
-										<span>{item.baseCoin}</span>
-										<span class="text-[10px] font-normal text-zinc-500">/USDT</span>
+									<div class="flex items-baseline gap-1">
+										<span class="text-[14px] font-semibold text-white">{item.baseCoin}</span>
+										<span class="text-[11px] text-[#8e8e93]">/USDT</span>
 									</div>
-									<span class="font-mono text-[10px] text-zinc-500"
-										>Vol: ${(item.turnover24h / 1_000_000).toFixed(1)}M</span
-									>
+									<span class="text-[11px] text-[#8e8e93] tabular-nums">
+										Vol ${(item.turnover24h / 1_000_000).toFixed(1)}M
+									</span>
 								</div>
 							</div>
 
-							<div class="text-right">
-								<div class="font-mono font-semibold text-zinc-200">{formatPrice(item.price)}</div>
+							<div class="text-right tabular-nums">
+								<div class="text-[14px] font-semibold text-white">
+									${formatPrice(item.price)}
+								</div>
 								<div
-									class="flex items-center justify-end gap-1 font-mono text-[11px] font-medium {item.priceChangePercent24h >=
+									class="flex items-center justify-end gap-1 text-[12px] font-medium {item.priceChangePercent24h >=
 									0
-										? 'text-emerald-400'
-										: 'text-rose-400'}"
+										? 'text-[#30d158]'
+										: 'text-[#ff453a]'}"
 								>
 									{#if item.priceChangePercent24h >= 0}
-										<TrendingUp class="h-3 w-3" />
+										<TrendingUp class="h-3 w-3" aria-hidden="true" />
 										<span>+{item.priceChangePercent24h}%</span>
 									{:else}
-										<TrendingDown class="h-3 w-3" />
+										<TrendingDown class="h-3 w-3" aria-hidden="true" />
 										<span>{item.priceChangePercent24h}%</span>
 									{/if}
 								</div>
@@ -290,17 +294,18 @@
 				{/if}
 			</div>
 
-			<!-- Footer Tip -->
 			<div
-				class="flex items-center justify-between border-t border-zinc-800 bg-zinc-950 px-4 py-2 font-mono text-[10px] text-zinc-500"
+				class="flex items-center justify-between border-t border-white/[0.08] px-4 py-2 text-[11px] text-[#8e8e93]"
 			>
 				<span
-					>Press <kbd class="rounded border border-zinc-700 bg-zinc-800 px-1 text-zinc-300">ESC</kbd
-					> to close</span
+					>Tekan <kbd
+						class="rounded bg-[#2c2c2e] px-1.5 py-0.5 font-mono text-[10px] text-[#d1d1d6]">Esc</kbd
+					> untuk tutup</span
 				>
 				<span
-					>Press <kbd class="rounded border border-zinc-700 bg-zinc-800 px-1 text-zinc-300">⌘K</kbd> to
-					open anytime</span
+					><kbd class="rounded bg-[#2c2c2e] px-1.5 py-0.5 font-mono text-[10px] text-[#d1d1d6]"
+						>⌘K</kbd
+					> buka kapan saja</span
 				>
 			</div>
 		</div>

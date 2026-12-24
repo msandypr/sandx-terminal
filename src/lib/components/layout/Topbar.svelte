@@ -4,14 +4,12 @@
 	import { marketStore } from '$lib/stores/market.svelte';
 	import { EXCHANGE_META } from '$lib/types/market';
 	import { getWorldMarketStatus } from '$lib/analysis/session';
-	import { RefreshCw, Radio, Search, ChevronDown, Menu } from 'lucide-svelte';
+	import { RefreshCw, Search, ChevronDown } from 'lucide-svelte';
 	import SymbolSearchModal from '$lib/components/market/SymbolSearchModal.svelte';
-	import Sheet from '$lib/components/ui/sheet/sheet.svelte';
-	import NavigationContent from './NavigationContent.svelte';
+	import SandxLogo from './SandxLogo.svelte';
 	import { formatPrice } from '$lib/utils';
 
 	let isSearchOpen = $state(false);
-	let isMobileDrawerOpen = $state(false);
 	let nowMs = $state(Date.now());
 	let clockTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -34,7 +32,6 @@
 	);
 
 	let isPositive = $derived(priceChange >= 0);
-
 	let worldMarkets = $derived(getWorldMarketStatus(nowMs).markets);
 
 	let wibClock = $derived(
@@ -48,158 +45,130 @@
 	);
 
 	let wibDate = $derived(
-		new Date(nowMs)
-			.toLocaleDateString('id-ID', {
-				timeZone: 'Asia/Jakarta',
-				weekday: 'short',
-				day: '2-digit',
-				month: 'short'
-			})
-			.toUpperCase()
+		new Date(nowMs).toLocaleDateString('id-ID', {
+			timeZone: 'Asia/Jakarta',
+			weekday: 'short',
+			day: '2-digit',
+			month: 'short'
+		})
 	);
 </script>
 
 <SymbolSearchModal bind:isOpen={isSearchOpen} />
 
-<Sheet bind:isOpen={isMobileDrawerOpen} title="SANDX Terminal">
-	<NavigationContent
-		onItemClick={() => (isMobileDrawerOpen = false)}
-		onOpenSearch={() => {
-			isMobileDrawerOpen = false;
-			isSearchOpen = true;
-		}}
-	/>
-</Sheet>
-
 <header
-	class="flex h-14 w-full shrink-0 items-center border-b border-zinc-800 bg-zinc-950 text-xs text-zinc-200"
+	class="flex h-13 w-full shrink-0 items-center border-b border-white/[0.08] bg-[#141416]/85 text-[#f5f5f7] backdrop-blur-xl backdrop-saturate-150 sm:h-14"
 >
 	<div
-		class="flex h-full shrink-0 items-center gap-1.5 px-2 sm:gap-3 sm:px-4 lg:w-60 lg:shrink-0 lg:border-r lg:border-zinc-800"
+		class="flex h-full shrink-0 items-center px-3 sm:px-4 lg:w-60 lg:border-r lg:border-white/[0.08]"
 	>
-		<button
-			onclick={() => (isMobileDrawerOpen = true)}
-			class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100 lg:hidden"
-			aria-label="Open navigation menu"
-		>
-			<Menu class="h-4 w-4" />
-		</button>
-
 		<a
 			href={resolve('/')}
-			class="flex shrink-0 items-center gap-1.5 transition-opacity hover:opacity-90 sm:gap-2"
+			class="flex shrink-0 items-center rounded-lg transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none"
+			aria-label="SANDX Terminal Dashboard"
 		>
-			<img src="/sandx-logo.png" alt="SANDX" class="h-6 w-auto shrink-0 object-contain sm:h-7" />
-			<div class="hidden items-baseline gap-1.5 sm:flex">
-				<span class="font-mono text-sm font-bold tracking-wider text-zinc-100">SANDX</span>
-				<span class="hidden font-mono text-[9px] tracking-widest text-zinc-500 uppercase md:inline">
-					TERMINAL
-				</span>
-			</div>
+			<SandxLogo className="h-[22px] sm:h-7" />
 		</a>
 	</div>
 
 	<div
-		class="flex h-full min-w-0 flex-1 items-center justify-between gap-2 overflow-hidden px-2 sm:px-4"
+		class="flex h-full min-w-0 flex-1 items-center justify-end gap-2 px-2.5 sm:justify-between sm:px-4"
 	>
-		<div class="flex min-w-0 shrink items-center gap-1.5 sm:gap-3">
+		<div class="flex min-w-0 shrink items-center gap-1.5 sm:gap-3.5">
 			<button
+				type="button"
 				onclick={() => (isSearchOpen = true)}
-				class="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900/60 px-2 py-1.5 transition-colors hover:border-zinc-700 hover:bg-zinc-800 sm:gap-2 sm:px-2.5"
-				title="Search & Switch Coin (⌘K)"
+				class="flex shrink-0 items-center gap-1.5 rounded-lg bg-[#2c2c2e] px-2 py-1 text-[12px] transition-colors hover:bg-[#3a3a3c] focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none sm:gap-2 sm:px-2.5 sm:py-1.5 sm:text-[13px]"
+				title="Cari & ganti coin (Cmd+K)"
 			>
-				<Search class="h-3 w-3 text-zinc-400 sm:h-3.5 sm:w-3.5" />
-				<span class="font-mono text-xs font-bold text-zinc-100 sm:text-sm"
-					>{marketStore.symbol}</span
-				>
-				<span
-					class="py-0.2 hidden rounded border border-zinc-700/50 bg-zinc-800 px-1.5 font-mono text-[9px] font-medium text-amber-300 md:inline"
-				>
-					{EXCHANGE_META[marketStore.exchange].badge}
+				<Search class="hidden h-3.5 w-3.5 text-[#98989d] sm:block" aria-hidden="true" />
+				<span class="font-semibold tracking-tight text-white">
+					<span class="sm:hidden">{marketStore.symbol.replace('USDT', '')}</span>
+					<span class="hidden sm:inline">{marketStore.symbol}</span>
 				</span>
-				<ChevronDown class="h-3 w-3 text-zinc-500" />
+				<span class="hidden text-[11px] font-medium text-[#98989d] md:inline">
+					{EXCHANGE_META[marketStore.exchange].label}
+				</span>
+				<ChevronDown class="h-3 w-3 text-[#8e8e93] sm:h-3.5 sm:w-3.5" aria-hidden="true" />
 			</button>
 
-			<div class="flex shrink-0 items-center gap-1 sm:gap-2">
-				<div class="flex items-center gap-0.5 font-mono sm:gap-1">
-					{#if marketStore.lastTickDirection === 'UP'}
-						<span class="text-[9px] text-emerald-400 sm:text-[10px]">▲</span>
-					{:else if marketStore.lastTickDirection === 'DOWN'}
-						<span class="text-[9px] text-rose-400 sm:text-[10px]">▼</span>
-					{/if}
-					<span
-						class="text-xs font-bold transition-all duration-150 sm:text-base {marketStore.lastTickDirection ===
-						'UP'
-							? 'text-emerald-400'
-							: marketStore.lastTickDirection === 'DOWN'
-								? 'text-rose-400'
-								: 'text-zinc-100'}"
-					>
-						{formattedPrice}
-					</span>
-				</div>
+			<div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
 				<span
-					class="rounded px-1 py-0.5 font-mono text-[9px] font-medium sm:px-1.5 sm:text-[11px] {isPositive
-						? 'border border-emerald-500/30 bg-emerald-500/15 text-emerald-400'
-						: 'border border-rose-500/30 bg-rose-500/15 text-rose-400'}"
+					class="text-[13px] font-semibold tracking-tight tabular-nums transition-colors duration-150 sm:text-[17px] {marketStore.lastTickDirection ===
+					'UP'
+						? 'text-[#30d158]'
+						: marketStore.lastTickDirection === 'DOWN'
+							? 'text-[#ff453a]'
+							: 'text-white'}"
+				>
+					{formattedPrice}
+				</span>
+				<span
+					class="hidden rounded-md px-1.5 py-0.5 text-[12px] font-semibold tabular-nums sm:inline-block {isPositive
+						? 'bg-[#30d158]/15 text-[#30d158]'
+						: 'bg-[#ff453a]/15 text-[#ff453a]'}"
 				>
 					{isPositive ? '+' : ''}{priceChange.toFixed(2)}%
 				</span>
 			</div>
 		</div>
 
-		<!-- World Market Session Pills + WIB Clock + WS Status -->
-		<div class="flex shrink-0 items-center gap-2 sm:gap-3">
-			<div class="hidden items-center gap-1.5 font-mono text-[10px] xl:flex">
+		<div class="flex shrink-0 items-center gap-1.5 sm:gap-3.5">
+			<div class="hidden items-center gap-1 rounded-lg bg-[#1c1c1e] p-1 text-[11px] xl:flex">
 				{#each worldMarkets as m (m.name)}
 					<span
-						class="flex items-center gap-1 rounded-full border px-2 py-0.5 {m.isOpen
-							? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-							: 'border-zinc-800 bg-zinc-900/60 text-zinc-500'}"
+						class="flex items-center gap-1.5 rounded-md px-2 py-0.5 font-medium transition-colors {m.isOpen
+							? 'bg-[#2c2c2e] text-white'
+							: 'text-[#8e8e93]'}"
+						title={m.isOpen ? `${m.name}: Buka` : `${m.name}: Tutup`}
 					>
 						<span
-							class="inline-block h-1.5 w-1.5 rounded-full {m.isOpen
-								? 'bg-emerald-400'
-								: 'bg-zinc-600'}"
+							class="inline-block h-2.5 w-[3px] rounded-full"
+							style="background-color: {m.isOpen ? m.color : '#3a3a3c'}"
 						></span>
 						<span>{m.name}</span>
 					</span>
 				{/each}
 			</div>
 
-			<div class="hidden flex-col items-end font-mono leading-tight md:flex">
-				<span class="text-xs font-bold text-zinc-100">{wibClock}</span>
-				<span class="text-[9px] text-zinc-500">{wibDate} · WIB</span>
+			<div class="hidden flex-col items-end leading-tight md:flex">
+				<span class="text-[13px] font-semibold text-[#f5f5f7] tabular-nums">{wibClock}</span>
+				<span class="text-[10px] text-[#8e8e93]">{wibDate} · WIB</span>
 			</div>
 
-			<div
-				class="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/60 px-1.5 py-1 font-mono text-[10px] sm:px-2"
-				title="WebSocket: {marketStore.wsStatus}"
+			<span
+				class="flex items-center gap-1.5 rounded-lg bg-[#1c1c1e] px-2 py-1 text-[11px] font-medium tabular-nums"
+				title="Status WebSocket: {marketStore.wsStatus}"
 			>
-				<Radio
-					class="h-3 w-3 {marketStore.wsStatus === 'CONNECTED'
-						? 'animate-pulse text-emerald-400'
+				<span
+					class="inline-block h-2 w-2 rounded-full {marketStore.wsStatus === 'CONNECTED'
+						? 'bg-[#30d158]'
 						: marketStore.wsStatus === 'CONNECTING'
-							? 'text-amber-400'
-							: 'text-rose-400'}"
-				/>
-				<span class="hidden text-zinc-400 uppercase sm:inline">
-					{marketStore.wsStatus === 'CONNECTED' && marketStore.wsLatencyMs !== null
-						? `${marketStore.wsLatencyMs}ms`
-						: marketStore.wsStatus}
+							? 'bg-[#ffd60a]'
+							: 'bg-[#ff453a]'}"
+				></span>
+				<span class="hidden text-[#d1d1d6] sm:inline">
+					{marketStore.wsStatus === 'CONNECTED'
+						? marketStore.wsLatencyMs !== null
+							? `Live · ${marketStore.wsLatencyMs}ms`
+							: 'Live'
+						: marketStore.wsStatus === 'CONNECTING'
+							? 'Menghubungkan'
+							: 'Offline'}
 				</span>
-			</div>
+			</span>
 
 			<button
+				type="button"
 				onclick={() => marketStore.fetchMarketData()}
 				disabled={marketStore.loading}
-				class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900/60 text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-50 sm:h-8 sm:w-8"
-				title="Refresh data"
+				class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#2c2c2e] text-[#d1d1d6] transition-colors hover:bg-[#3a3a3c] hover:text-white focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none disabled:opacity-50 sm:h-8 sm:w-8"
+				aria-label="Muat ulang data pasar"
+				title="Muat ulang data"
 			>
 				<RefreshCw
-					class="h-3 w-3 sm:h-3.5 sm:w-3.5 {marketStore.loading
-						? 'animate-spin text-zinc-200'
-						: ''}"
+					class="h-3.5 w-3.5 {marketStore.loading ? 'animate-spin text-white' : ''}"
+					aria-hidden="true"
 				/>
 			</button>
 		</div>

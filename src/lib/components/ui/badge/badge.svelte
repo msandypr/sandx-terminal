@@ -16,13 +16,13 @@
 	} = $props();
 
 	const variantStyles: Record<BadgeVariant, string> = {
-		default: 'bg-zinc-800 text-zinc-200 border border-zinc-700/60',
-		secondary: 'bg-zinc-900 text-zinc-300 border border-zinc-800',
-		outline: 'border border-zinc-800 text-zinc-400',
-		emerald: 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30',
-		rose: 'bg-rose-500/15 text-rose-400 border border-rose-500/30',
-		amber: 'bg-amber-500/15 text-amber-400 border border-amber-500/30',
-		sky: 'bg-sky-500/15 text-sky-400 border border-sky-500/30'
+		default: 'bg-[#2c2c2e] text-[#f5f5f7] border border-white/[0.08]',
+		secondary: 'bg-white/[0.06] text-[#98989d] border border-white/[0.08]',
+		outline: 'border border-white/[0.12] text-[#98989d]',
+		emerald: 'bg-[#30d158]/15 text-[#30d158] border border-[#30d158]/25',
+		rose: 'bg-[#ff453a]/15 text-[#ff453a] border border-[#ff453a]/25',
+		amber: 'bg-[#ffd60a]/15 text-[#ffd60a] border border-[#ffd60a]/25',
+		sky: 'bg-[#0a84ff]/15 text-[#64d2ff] border border-[#0a84ff]/25'
 	};
 </script>
 

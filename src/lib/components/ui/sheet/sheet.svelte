@@ -15,7 +15,7 @@
 
 {#if isOpen}
 	<div
-		class="animate-in fade-in fixed inset-0 z-50 flex bg-black/80 backdrop-blur-sm lg:hidden"
+		class="fixed inset-0 z-50 flex bg-black/60 lg:hidden"
 		onclick={(e) => {
 			if (e.target === e.currentTarget) isOpen = false;
 		}}
@@ -27,21 +27,22 @@
 		aria-modal="true"
 	>
 		<div
-			class="animate-in slide-in-from-left relative flex h-full w-4/5 max-w-xs flex-col border-r border-zinc-800 bg-zinc-950 p-4 text-xs text-zinc-200 shadow-2xl duration-200"
+			class="relative flex h-full w-4/5 max-w-xs flex-col border-r border-white/[0.1] bg-[#141416] p-4 text-xs text-[#f5f5f7] shadow-2xl"
 		>
-			<div class="flex items-center justify-between border-b border-zinc-800 pb-3">
-				<div class="flex items-center gap-2">
+			<div class="flex items-center justify-between border-b border-white/[0.08] pb-3">
+				<div class="flex items-center gap-2.5">
 					<img src="/sandx-logo.png" alt="SANDX" class="h-6 w-auto shrink-0 object-contain" />
-					<span class="font-mono font-semibold tracking-wide text-zinc-100"
-						>{title || 'SANDX MENU'}</span
-					>
+					<span class="text-sm font-semibold tracking-tight text-[#f5f5f7]">
+						{title || 'SANDX'}
+					</span>
 				</div>
 				<button
+					type="button"
 					onclick={() => (isOpen = false)}
-					class="rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
-					aria-label="Close menu"
+					class="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.08] text-[#98989d] transition-colors hover:bg-white/[0.14] hover:text-white focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none"
+					aria-label="Tutup menu"
 				>
-					<X class="h-4 w-4" />
+					<X class="h-4 w-4" aria-hidden="true" />
 				</button>
 			</div>
 

@@ -14,7 +14,7 @@
 
 <div
 	class={cn(
-		'rounded-xl border border-zinc-800/80 bg-zinc-900/60 text-zinc-100 shadow-sm transition-all duration-150',
+		'rounded-2xl border border-white/[0.08] bg-[#1c1c1e] text-[#f5f5f7] transition-colors duration-150',
 		className
 	)}
 	{...restProps}
