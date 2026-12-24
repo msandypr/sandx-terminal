@@ -1,92 +1,44 @@
-<div align="center">
+# SANDX Terminal
 
-# ⚡ SANDX Terminal
+Web terminal for tracking crypto and gold markets, reading multi-factor signals, scanning high-volume pairs, and running walk-forward backtests. Built with SvelteKit 2, Svelte 5 Runes, TailwindCSS v4, Lightweight Charts v5, and SQLite.
 
-### Institutional Crypto Intelligence & Quantitative Signal Engine
+## What it includes
 
-[![SvelteKit](https://img.shields.io/badge/SvelteKit-2.x-orange.svg?style=flat-square&logo=svelte)](https://kit.svelte.dev/)
-[![Svelte 5](https://img.shields.io/badge/Svelte-5_Runes-FF3E00.svg?style=flat-square&logo=svelte)](https://svelte.dev/)
-[![TailwindCSS v4](https://img.shields.io/badge/TailwindCSS-v4-38B2AC.svg?style=flat-square&logo=tailwind-css)](https://tailwindcss.com/)
-[![TradingView Lightweight Charts](https://img.shields.io/badge/Lightweight_Charts-v5.2-blue.svg?style=flat-square)](https://tradingview.github.io/lightweight-charts/)
-[![Bybit V5 API](https://img.shields.io/badge/Bybit-V5_Linear_Perp-yellow.svg?style=flat-square)](https://bybit-exchange.github.io/docs/v5/intro)
-[![SQLite](https://img.shields.io/badge/Database-SQLite3-003B57.svg?style=flat-square&logo=sqlite)](https://www.sqlite.org/)
+- **Dashboard (`/`)**: Live 24-hour summaries for `BTCUSDT`, `ETHUSDT`, `SOLUSDT`, and `XAUUSDT`, the active signal snapshot, global market session status (Sydney, Tokyo, London, New York), and shortcuts to research tools.
+- **Crypto Chart (`/chart`) & Gold Chart (`/gold`)**: Candlestick charts powered by Lightweight Charts v5 with live updates from Binance Perp (`wss://fstream.binance.com/market/stream`), Binance Spot, and Bybit Perp. Falls back to a server-side SSE relay (`/api/market/stream`) when a browser blocks direct WebSocket connections.
+  - Gold Chart supports `XAUUSDT`, `PAXGUSDT`, and `XAUTUSDT`.
+  - Timeframes: `1m`, `3m`, `5m`, `15m`, `30m`, `1h`, `4h`, `12h`, `1D`, `3D`, `1W`.
+  - Scrolling or zooming left loads up to 500 older candles per request (`/api/market/[symbol]/history`).
+  - Default overlays: `EMA 20`, `EMA 50`, global session bands, `PDH/PDL`, `PWH/PWL`, and volume.
+  - Additional overlays inside the **Indikator** menu: `EMA 200`, `RSI (14)` sub-pane, ICT Bias and `EQ 50%` dealing range, unmitigated Fair Value Gaps (`FVG`), Order Blocks (`OB`), Daily/Weekly Open (`DO/WO`), and signal `Entry / SL / TP` lines.
+  - Persistent drawing toolbar saved in `localStorage` per exchange and symbol: `Cursor`, `Trendline`, `Ray`, `H-Line`, `H-Ray`, `V-Line`, `Box`, `FIB` retracement, `FIBx` extension (3 clicks), `Long / Short R:R` position boxes (`1:1.5` to `1:4`), `Measure`, and `Magnet` snap to OHLC.
+- **Signal (`/signals`)**: Decision summary (`LONG`, `SHORT`, `WAIT`, `NO_TRADE`), quality score (`0-100`) with expandable breakdown, multi-timeframe direction (`15m`, `1h`, `4h`, `1D`), ICT dealing range meter (`Discount`, `EQ`, `Premium`), nearby `FVG` and `Order Block` levels, Open Interest delta, RSI divergence, SFP sweep checks, and market context.
+  - Includes **Position Size Calculator** and **Pre-Trade Checklist** modals.
+  - Scoring incorporates ICT zone alignment, nearby unmitigated `FVG` / `OB` distance, candle confirmation, minimum `0.35%` stop-loss distance, low-volume gating (`RVol < 0.7x`), and counter-signal blocks (`SFP`, regular divergence, fragile OI flushes).
+- **Scanner (`/scanner`)**: Scans the top 35 USDT pairs by turnover on the active exchange, with filters for direction and score, sorting controls, and optional 30-second auto-refresh. Cancels in-flight requests when you navigate away.
+- **Backtest (`/backtest`)**: Walk-forward simulator across `300`, `500`, or `1000` candles for crypto pairs and `XAUUSDT`, with selectable exchange (`Binance Perp`, `Binance Spot`, `Bybit Perp`). Resamples 4x higher-timeframe candles to test HTF conflict filtering, enforces a 3-candle cooldown after a loss, and deducts an estimated `0.08%` round-trip fee and slippage.
+- **Guide (`/guide`)**: Tabbed documentation covering **Chart**, **Signal**, **Scanner**, and **Backtest** in plain Indonesian.
+- **Mobile navigation**: Responsive bottom tab bar (`Home`, `Crypto`, `Signal`, `Gold`, `Lainnya` sheet) for screens below `lg`.
 
-An institutional-grade crypto futures screener and quantitative trade execution engine built for high statistical edge. Powered by real-time Bybit V5 Linear WebSocket feeds, multi-factor confluence scoring, multi-timeframe consensus, and interactive TradingView charts.
+## Tech stack
 
-[Features](#-key-features) • [Tech Stack](#-tech-stack) • [Quick Start](#-quick-start) • [Architecture](#-architecture) • [Quant Signal Engine](#-quant-signal-engine) • [Keyboard Shortcuts](#-keyboard-shortcuts)
+| Layer             | Technology                                                                 |
+| ----------------- | -------------------------------------------------------------------------- |
+| Framework         | SvelteKit 2 + Svelte 5 (Runes)                                             |
+| Styling           | TailwindCSS v4 + Lucide Svelte                                             |
+| Charts            | Lightweight Charts v5.2                                                    |
+| Market Data       | Binance Futures/Spot & Bybit V5 REST + WebSocket (with SSE relay fallback) |
+| Database          | SQLite (`better-sqlite3`) + Drizzle ORM                                    |
+| Tests             | Vitest                                                                     |
+| Runtime & Bundler | Bun + Vite 8                                                               |
 
----
-
-</div>
-
-## 🌟 Key Features
-
-### 📈 High-Performance Price Charting
-
-- **Lightweight Charts v5**: Ultra-fast candlestick and volume charting with zero lag.
-- **Dual-Pane Layout**: Dedicated sub-pane for **RSI (14)** with overbought (70) and oversold (30) reference thresholds.
-- **Indicator Overlays**: Instant toggles for **EMA 20** (Sky), **EMA 50** (Violet), and **EMA 200** (Amber).
-- **Interactive Trade Execution Levels**: Automated dynamic plotting of Entry, Invalidation Stop-Loss (SL), and Target Take-Profit (TP) with calculated R-multiples directly on the chart.
-- **Header Timeframe Switcher**: Integrated `15M`, `1H`, `4H`, and `1D` pills with real-time market regime badge.
-
-### 🧠 Quantitative Signal Engine
-
-- **Directional Bias**: Actionable `LONG`, `SHORT`, or `WAIT / NO TRADE` setups.
-- **Confluence Scoring (0–100)**: Evaluates 5 quantitative dimensions:
-  1. **Trend & Structure**: Price vs EMA 20/50/200 & swing highs/lows.
-  2. **Momentum**: RSI & MACD histogram divergence/expansion.
-  3. **Volatility & Risk**: ATR (14) based dynamic stop placement.
-  4. **Volume Anomaly**: Relative Volume (RVol vs 20-period SMA).
-  5. **Order Flow & Derivatives**: Open Interest expansion, Funding Rates, and CVD bias.
-- **Mathematical Expected Value (EV)**: Calculates win rate probability, risk-to-reward ratio, and expected value per trade.
-- **Precise Order Invalidation**: ATR-backed Stop-Loss to prevent arbitrary stop hunts.
-
-### 🌐 Multi-Timeframe Consensus Matrix (MTF)
-
-- Cross-evaluates trend, structure, and momentum across **15M**, **1H**, **4H**, and **1D**.
-- Protects traders against counter-trend false breakouts on lower timeframes.
-
-### 🏛️ Institutional Alpha & Order Flow
-
-- **Open Interest (OI)** & 24h OI percentage delta.
-- **Funding Rate & Annualized APR** with market crowding indicators.
-- **Predicted Liquidation Clusters**: Highlighting where short squeezes and long cascades are likely to trigger.
-- **Aggressive Taker Delta**: Volume delta tracking buy vs sell market aggression.
-
-### ⚡ Rapid Coin Switcher & Fuzzy Search (`⌘K`)
-
-- Instant search across all Bybit Linear USDT Perpetual pairs.
-- Volume-ranked pairs (`Top Gainers`, `Top Losers`, `All Pairs`).
-- Keyboard-accessible list navigation with full arrow key navigation and Enter selection.
-- Personal persistent **Watchlist** with quick toggle stars.
-
-### 📚 Interactive Playbook & Documentation (`/guide`)
-
-- Built-in comprehensive trading manual explaining every indicator, EV formula, market regime, and risk mitigation rule.
-
----
-
-## 🛠️ Tech Stack
-
-| Layer                  | Technology                                                                                                                                      |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Frontend Framework** | [SvelteKit 2](https://kit.svelte.dev/) + [Svelte 5](https://svelte.dev/) (Runes `$state`, `$derived`, `$effect`, `$bindable`)                   |
-| **Styling & UI**       | [TailwindCSS v4](https://tailwindcss.com/) (`@tailwindcss/vite`), [Lucide Svelte](https://lucide.dev/)                                          |
-| **Charting**           | [Lightweight Charts v5.2](https://tradingview.github.io/lightweight-charts/)                                                                    |
-| **Market Data**        | [Bybit V5 Linear WebSocket](https://bybit-exchange.github.io/docs/v5/websocket/public/linear) + REST API                                        |
-| **Database & ORM**     | [SQLite](https://www.sqlite.org/) via [`better-sqlite3`](https://github.com/WiseLibs/better-sqlite3) + [Drizzle ORM](https://orm.drizzle.team/) |
-| **Testing**            | [Vitest](https://vitest.dev/) (Unit & Component tests)                                                                                          |
-| **Runtime & Bundler**  | [Bun](https://bun.sh/) + [Vite 8](https://vitejs.dev/)                                                                                          |
-
----
-
-## 🚀 Quick Start
+## Getting started
 
 ### Prerequisites
 
-- [Bun](https://bun.sh/) (version 1.1+ recommended) or Node.js 20+
+- Bun (or Node.js 20+)
 
-### 1. Clone & Install
+### Setup
 
 ```bash
 git clone https://github.com/msandypr/sandx-crypto-terminal.git
@@ -94,136 +46,88 @@ cd sandx-crypto-terminal
 bun install
 ```
 
-### 2. Environment Setup
-
-Create a `.env` file from the example:
-
-```bash
-cp .env.example .env
-```
-
-Default `.env` values:
+Create `.env` (or copy `.env.example`):
 
 ```env
 DATABASE_URL="local.db"
 PORT=5173
 ```
 
-### 3. Initialize Database
+SQLite tables (`candles`, `signals`, `settings`) and their indexes are created automatically on first database access in `src/lib/server/db/index.ts`. You can also push the Drizzle schema manually with `bun run db:push`.
 
-Initialize the SQLite database schema with Drizzle:
-
-```bash
-bun run db:push
-```
-
-### 4. Start Development Server
+Start the dev server:
 
 ```bash
 bun run dev
 ```
 
-Open your browser and navigate to `http://localhost:5173`.
+Open `http://localhost:5173`.
 
----
+## Scripts
 
-## 💻 Available Scripts
+| Command             | Purpose                                    |
+| ------------------- | ------------------------------------------ |
+| `bun run dev`       | Start Vite dev server                      |
+| `bun run build`     | Build production output                    |
+| `bun run preview`   | Preview production build locally           |
+| `bun run check`     | Run `svelte-kit sync` and `svelte-check`   |
+| `bun run test`      | Run server unit tests with Vitest          |
+| `bun run lint`      | Check Prettier formatting and ESLint rules |
+| `bun run format`    | Format files with Prettier                 |
+| `bun run db:push`   | Push Drizzle schema to `local.db`          |
+| `bun run db:studio` | Open Drizzle Studio                        |
 
-| Command             | Description                                         |
-| ------------------- | --------------------------------------------------- |
-| `bun run dev`       | Starts the Vite development server with HMR         |
-| `bun run build`     | Compiles production-ready client & SSR assets       |
-| `bun run preview`   | Previews the production build locally               |
-| `bun run check`     | Runs SvelteKit sync & TypeScript type validation    |
-| `bun run test`      | Executes all Vitest unit tests                      |
-| `bun run lint`      | Checks code formatting and ESLint rules             |
-| `bun run format`    | Auto-formats code with Prettier                     |
-| `bun run db:push`   | Pushes Drizzle schema directly to `local.db`        |
-| `bun run db:studio` | Launches Drizzle Studio GUI for database inspection |
-
----
-
-## 📂 Project Architecture
+## Project layout
 
 ```text
-├── src/
-│   ├── app.html                     # HTML shell, favicon, fonts
-│   ├── lib/
-│   │   ├── api/
-│   │   │   └── bybit-ws.ts          # Realtime Bybit V5 WebSocket linear stream
-│   │   ├── components/
-│   │   │   ├── charts/
-│   │   │   │   └── PriceChart.svelte# Dual-pane Lightweight Chart with EMA & RSI
-│   │   │   ├── layout/
-│   │   │   │   ├── NavigationContent.svelte # Sidebar navigation & watchlist
-│   │   │   │   ├── Sidebar.svelte   # Desktop collapsible navigation rail
-│   │   │   │   └── Topbar.svelte    # Header ticker, price, status, drawer trigger
-│   │   │   ├── market/
-│   │   │   │   └── SymbolSearchModal.svelte # ⌘K Coin search & switcher modal
-│   │   │   ├── signal/
-│   │   │   │   ├── InstitutionalAlphaCard.svelte # OI, Funding & Liquidation clusters
-│   │   │   │   ├── MultiTimeframeConsensus.svelte # 15m-1d matrix
-│   │   │   │   ├── SignalCard.svelte # Direction, score, EV, Entry/SL/TP levels
-│   │   │   │   └── SignalReasons.svelte # Confluence reasoning & risk factors
-│   │   │   └── ui/                  # Reusable Shadcn-styled components
-│   │   ├── indicators/              # Math calculations (EMA, RSI, MACD, ATR, Vol, Structure)
-│   │   ├── server/                  # Server-only endpoints, Bybit REST client, DB schema
-│   │   ├── stores/
-│   │   │   └── market.svelte.ts     # Svelte 5 reactive market store
-│   │   └── types/                   # Strongly-typed TypeScript interfaces
-│   └── routes/
-│       ├── +layout.svelte           # Root layout with responsive Topbar + Sidebar
-│       ├── +page.svelte             # Main Terminal view
-│       ├── guide/
-│       │   └── +page.svelte         # Strategy guide & playbook
-│       └── api/
-│           └── market/
-│               ├── [symbol]/+server.ts # Market candles, derivatives & signal generation
-│               └── symbols/+server.ts  # Cached Bybit linear symbols list
-└── static/
-    └── sandx-logo.png               # Official SANDX brand logo
+src/
+├── app.html
+├── lib/
+│   ├── analysis/        # ICT dealing range, delta OI, regime, trading sessions
+│   ├── api/             # Browser WebSocket client with SSE relay fallback
+│   ├── components/
+│   │   ├── charts/      # PriceChart, session shading, FVG/OB & drawing primitives
+│   │   ├── layout/      # Topbar, Sidebar, BottomNav, SandxLogo
+│   │   ├── market/      # Symbol search modal (Cmd/Ctrl+K)
+│   │   ├── signal/      # Signal card, MTF direction, order flow, reasons
+│   │   ├── trade/       # Position size calculator and trade checklist modals
+│   │   └── ui/          # Shared card, badge, and sheet primitives
+│   ├── indicators/      # EMA, RSI, MACD, ATR, volume, structure, FVG, OB, SFP, divergence
+│   ├── server/          # Exchange REST clients, SQLite lazy init, backtest engine
+│   ├── signal/          # Signal generator, scorer, and risk filters
+│   ├── stores/          # Svelte 5 market state store
+│   ├── strategies/      # Trend continuation and breakout detectors
+│   └── types/           # Shared market and signal types
+└── routes/
+    ├── +page.svelte     # Dashboard
+    ├── chart/           # Crypto Chart
+    ├── gold/            # Gold Chart (XAUUSDT, PAXGUSDT, XAUTUSDT)
+    ├── signals/         # Signal view
+    ├── scanner/         # Multi-pair scanner
+    ├── backtest/        # Walk-forward simulator
+    ├── guide/           # Tabbed user guide
+    └── api/             # Market, history, SSE stream, symbols, scanner, backtest endpoints
+static/
+├── favicon.png
+├── sandx-logo.png
+└── sandx-terminal-logo.png
 ```
 
----
+## Keyboard shortcuts
 
-## 🎯 Quant Signal Engine
+| Shortcut               | Action                                            |
+| ---------------------- | ------------------------------------------------- |
+| `Cmd+K` / `Ctrl+K`     | Open symbol search modal                          |
+| `Esc`                  | Cancel active drawing tool or close modal/popover |
+| `Ctrl+Z` / `Cmd+Z`     | Undo last chart drawing                           |
+| `Delete` / `Backspace` | Delete selected chart drawing                     |
 
-```mermaid
-flowchart TD
-    A["Bybit V5 REST & WS"] --> B["Candle & Ticker Pipeline"]
-    B --> C["Technical Indicators Engine\n(EMA, RSI, MACD, ATR, RVol)"]
-    B --> D["Order Flow & Derivatives\n(OI, Funding Rate, Taker Volume)"]
-    C & D --> E["Confluence & Regime Classifier"]
-    E --> F["Mathematical Expected Value (EV)\nEV = (P_win × R_gain) - (P_loss × R_risk)"]
-    F --> G["Execution Levels\nEntry, ATR Invalidation SL, Target TP"]
-    G --> H["Signal Output\n(LONG / SHORT / WAIT)"]
-```
+## Notes & limitations
 
-### Risk / Reward Rules
+- In some networks (for example Telkomsel DNS), `api.bybit.com` may be blocked. Binance Perp is the default data source.
+- Signal probabilities shown in the UI are heuristic estimates derived from confluence scores, not guaranteed win rates.
+- Backtests deduct an estimated `0.08%` round-trip fee and slippage, but do not model funding fees, extreme liquidation cascades, or historical derivatives OI data.
 
-1. **Never Trade Without Invalidation**: Stop-Loss is placed outside structural swing highs/lows and buffered by ATR volatility.
-2. **Minimum 1.5R Expected Reward**: Setups with less than 1.5R potential are classified as `WAIT`.
-3. **Multi-Timeframe Protection**: If the 4H/1D trend opposes a 15M trigger, the signal score is penalized to prevent counter-trend traps.
+## Disclaimer
 
----
-
-## ⌨️ Keyboard Shortcuts
-
-| Shortcut                                                     | Action                        |
-| ------------------------------------------------------------ | ----------------------------- |
-| <kbd>⌘</kbd> + <kbd>K</kbd> / <kbd>Ctrl</kbd> + <kbd>K</kbd> | Open Coin Search modal        |
-| <kbd>↑</kbd> / <kbd>↓</kbd>                                  | Navigate search coin list     |
-| <kbd>Enter</kbd>                                             | Select active coin            |
-| <kbd>Esc</kbd>                                               | Close modal / dismiss overlay |
-
----
-
-## 🔒 Disclaimer
-
-SANDX is an analytical research and personal decision-support terminal. It does **not** provide financial advice. Cryptocurrency futures and derivatives trading involve substantial risk of financial loss. Always practice strict position sizing and capital preservation.
-
----
-
-<div align="center">
-  <sub>Built with ❤️ by Muhammad Sandy Putra • Designed for Institutional Precision</sub>
-</div>
+SANDX Terminal is a personal research and charting tool. It does not provide financial advice. Trading crypto or gold derivatives carries significant risk of loss.
