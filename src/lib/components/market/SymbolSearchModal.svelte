@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, onDestroy, untrack } from 'svelte';
 	import { marketStore } from '$lib/stores/market.svelte';
+	import { EXCHANGE_META } from '$lib/types/market';
 	import { Search, X, TrendingUp, TrendingDown, Star } from 'lucide-svelte';
 	import { formatPrice } from '$lib/utils';
 
@@ -10,8 +11,16 @@
 		isOpen: boolean;
 	} = $props();
 
+	type SymbolItem = {
+		symbol: string;
+		baseCoin: string;
+		price: number;
+		priceChangePercent24h: number;
+		turnover24h: number;
+	};
+
 	let searchQuery = $state('');
-	let symbolsList = $state<any[]>([]);
+	let symbolsList = $state<SymbolItem[]>([]);
 	let loading = $state(false);
 	let activeFilter = $state<'ALL' | 'GAINERS' | 'LOSERS'>('ALL');
 	let selectedIndex = $state(0);
@@ -46,9 +55,7 @@
 			searchQuery = '';
 			selectedIndex = 0;
 			untrack(() => {
-				if (symbolsList.length === 0) {
-					fetchSymbols();
-				}
+				fetchSymbols(searchQuery);
 			});
 			setTimeout(() => {
 				searchInputEl?.focus();
@@ -61,7 +68,9 @@
 	async function fetchSymbols(query = '') {
 		loading = true;
 		try {
-			const res = await fetch(`/api/market/symbols?q=${encodeURIComponent(query)}`);
+			const res = await fetch(
+				`/api/market/symbols?q=${encodeURIComponent(query)}&exchange=${marketStore.exchange}`
+			);
 			const data = await res.json();
 			if (data.success) {
 				symbolsList = data.symbols;
@@ -130,7 +139,7 @@
 
 {#if isOpen}
 	<div
-		class="fixed inset-0 z-50 flex items-start justify-center bg-black/80 p-4 pt-16 sm:pt-20 backdrop-blur-sm animate-in fade-in"
+		class="animate-in fade-in fixed inset-0 z-50 flex items-start justify-center bg-black/80 p-4 pt-16 backdrop-blur-sm sm:pt-20"
 		onclick={(e) => {
 			if (e.target === e.currentTarget) isOpen = false;
 		}}
@@ -141,7 +150,9 @@
 		tabindex="-1"
 		aria-modal="true"
 	>
-		<div class="flex max-h-[82vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 shadow-2xl text-xs text-zinc-200">
+		<div
+			class="flex max-h-[82vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 text-xs text-zinc-200 shadow-2xl"
+		>
 			<!-- Header / Search Bar -->
 			<div class="flex items-center gap-3 border-b border-zinc-800 px-4 py-3">
 				<Search class="h-4 w-4 text-zinc-400" />
@@ -156,45 +167,57 @@
 				/>
 				<button
 					onclick={() => (isOpen = false)}
-					class="rounded-md p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white transition-colors"
+					class="rounded-md p-1 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-white"
 				>
 					<X class="h-4 w-4" />
 				</button>
 			</div>
 
 			<!-- Filter Tabs -->
-			<div class="flex items-center gap-2 border-b border-zinc-800/80 bg-zinc-900/40 px-4 py-2 text-[11px]">
-				<span class="text-zinc-500 uppercase text-[10px] font-medium">Filter:</span>
+			<div
+				class="flex items-center gap-2 border-b border-zinc-800/80 bg-zinc-900/40 px-4 py-2 text-[11px]"
+			>
+				<span class="text-[10px] font-medium text-zinc-500 uppercase">Filter:</span>
 				<button
 					onclick={() => (activeFilter = 'ALL')}
-					class="rounded-md px-2.5 py-0.5 font-medium transition-colors {activeFilter === 'ALL' ? 'bg-zinc-100 text-zinc-900' : 'text-zinc-400 hover:text-zinc-200'}"
+					class="rounded-md px-2.5 py-0.5 font-medium transition-colors {activeFilter === 'ALL'
+						? 'bg-zinc-100 text-zinc-900'
+						: 'text-zinc-400 hover:text-zinc-200'}"
 				>
 					All Linear Pairs
 				</button>
 				<button
 					onclick={() => (activeFilter = 'GAINERS')}
-					class="rounded-md px-2.5 py-0.5 font-medium transition-colors {activeFilter === 'GAINERS' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'text-zinc-400 hover:text-zinc-200'}"
+					class="rounded-md px-2.5 py-0.5 font-medium transition-colors {activeFilter === 'GAINERS'
+						? 'border border-emerald-500/30 bg-emerald-500/20 text-emerald-300'
+						: 'text-zinc-400 hover:text-zinc-200'}"
 				>
 					Top Gainers
 				</button>
 				<button
 					onclick={() => (activeFilter = 'LOSERS')}
-					class="rounded-md px-2.5 py-0.5 font-medium transition-colors {activeFilter === 'LOSERS' ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30' : 'text-zinc-400 hover:text-zinc-200'}"
+					class="rounded-md px-2.5 py-0.5 font-medium transition-colors {activeFilter === 'LOSERS'
+						? 'border border-rose-500/30 bg-rose-500/20 text-rose-300'
+						: 'text-zinc-400 hover:text-zinc-200'}"
 				>
 					Top Losers
 				</button>
 
-				<span class="ml-auto text-[10px] text-zinc-500 font-mono">Bybit Linear Perp</span>
+				<span class="ml-auto font-mono text-[10px] text-zinc-500">
+					{EXCHANGE_META[marketStore.exchange].label}
+				</span>
 			</div>
 
 			<!-- Symbol List with Full-Row Click Target -->
-			<div class="flex-1 overflow-y-auto divide-y divide-zinc-800/60 p-1 max-h-[420px]">
+			<div class="max-h-[420px] flex-1 divide-y divide-zinc-800/60 overflow-y-auto p-1">
 				{#if loading && symbolsList.length === 0}
 					<div class="py-12 text-center text-zinc-500">Loading pairs from Bybit...</div>
 				{:else if filteredSymbols.length === 0}
-					<div class="py-12 text-center text-zinc-500">No matching symbol found for "{searchQuery}".</div>
+					<div class="py-12 text-center text-zinc-500">
+						No matching symbol found for "{searchQuery}".
+					</div>
 				{:else}
-					{#each filteredSymbols as item, index}
+					{#each filteredSymbols as item, index (item.symbol)}
 						<div
 							id="symbol-item-{index}"
 							role="button"
@@ -207,7 +230,12 @@
 									selectSymbol(item.symbol);
 								}
 							}}
-							class="flex w-full items-center justify-between rounded-lg px-3 py-2.5 transition-colors cursor-pointer select-none active:scale-[0.99] {selectedIndex === index ? 'bg-zinc-800/90 ring-1 ring-zinc-600/80' : marketStore.symbol === item.symbol ? 'bg-zinc-800/60 border border-zinc-700/60' : 'hover:bg-zinc-900/80 active:bg-zinc-800/60'}"
+							class="flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2.5 transition-colors select-none active:scale-[0.99] {selectedIndex ===
+							index
+								? 'bg-zinc-800/90 ring-1 ring-zinc-600/80'
+								: marketStore.symbol === item.symbol
+									? 'border border-zinc-700/60 bg-zinc-800/60'
+									: 'hover:bg-zinc-900/80 active:bg-zinc-800/60'}"
 						>
 							<div class="flex items-center gap-3">
 								<button
@@ -220,25 +248,34 @@
 											marketStore.addToWatchlist(item.symbol);
 										}
 									}}
-									class="p-1 text-zinc-600 hover:text-amber-400 transition-colors cursor-pointer"
+									class="cursor-pointer p-1 text-zinc-600 transition-colors hover:text-amber-400"
 									title="Toggle Watchlist"
 								>
 									<Star
-										class="h-3.5 w-3.5 {marketStore.watchlist.includes(item.symbol) ? 'fill-amber-400 text-amber-400' : ''}"
+										class="h-3.5 w-3.5 {marketStore.watchlist.includes(item.symbol)
+											? 'fill-amber-400 text-amber-400'
+											: ''}"
 									/>
 								</button>
 								<div class="flex flex-col text-left">
-									<div class="flex items-center gap-1.5 font-bold font-mono text-zinc-100">
+									<div class="flex items-center gap-1.5 font-mono font-bold text-zinc-100">
 										<span>{item.baseCoin}</span>
-										<span class="text-[10px] text-zinc-500 font-normal">/USDT</span>
+										<span class="text-[10px] font-normal text-zinc-500">/USDT</span>
 									</div>
-									<span class="text-[10px] text-zinc-500 font-mono">Vol: ${(item.turnover24h / 1_000_000).toFixed(1)}M</span>
+									<span class="font-mono text-[10px] text-zinc-500"
+										>Vol: ${(item.turnover24h / 1_000_000).toFixed(1)}M</span
+									>
 								</div>
 							</div>
 
 							<div class="text-right">
-								<div class="font-semibold font-mono text-zinc-200">{formatPrice(item.price)}</div>
-								<div class="flex items-center justify-end gap-1 text-[11px] font-mono font-medium {item.priceChangePercent24h >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+								<div class="font-mono font-semibold text-zinc-200">{formatPrice(item.price)}</div>
+								<div
+									class="flex items-center justify-end gap-1 font-mono text-[11px] font-medium {item.priceChangePercent24h >=
+									0
+										? 'text-emerald-400'
+										: 'text-rose-400'}"
+								>
 									{#if item.priceChangePercent24h >= 0}
 										<TrendingUp class="h-3 w-3" />
 										<span>+{item.priceChangePercent24h}%</span>
@@ -254,9 +291,17 @@
 			</div>
 
 			<!-- Footer Tip -->
-			<div class="flex items-center justify-between border-t border-zinc-800 bg-zinc-950 px-4 py-2 text-[10px] text-zinc-500 font-mono">
-				<span>Press <kbd class="rounded border border-zinc-700 bg-zinc-800 px-1 text-zinc-300">ESC</kbd> to close</span>
-				<span>Press <kbd class="rounded border border-zinc-700 bg-zinc-800 px-1 text-zinc-300">⌘K</kbd> to open anytime</span>
+			<div
+				class="flex items-center justify-between border-t border-zinc-800 bg-zinc-950 px-4 py-2 font-mono text-[10px] text-zinc-500"
+			>
+				<span
+					>Press <kbd class="rounded border border-zinc-700 bg-zinc-800 px-1 text-zinc-300">ESC</kbd
+					> to close</span
+				>
+				<span
+					>Press <kbd class="rounded border border-zinc-700 bg-zinc-800 px-1 text-zinc-300">⌘K</kbd> to
+					open anytime</span
+				>
 			</div>
 		</div>
 	</div>

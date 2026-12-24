@@ -1,7 +1,18 @@
 <script lang="ts">
-	import { LayoutDashboard, BookOpen, RadioTower, History, Settings, Bookmark, X, Plus } from 'lucide-svelte';
+	import {
+		CandlestickChart,
+		Activity,
+		BookOpen,
+		RadioTower,
+		History,
+		Bookmark,
+		X,
+		Plus
+	} from 'lucide-svelte';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { marketStore } from '$lib/stores/market.svelte';
+	import { EXCHANGE_META } from '$lib/types/market';
 
 	let {
 		onItemClick,
@@ -18,60 +29,112 @@
 </script>
 
 <div class="flex h-full flex-col text-xs text-zinc-300">
-	<!-- Nav Links -->
 	<nav class="flex flex-col gap-1">
+		<span class="px-3 pb-1 text-[9px] font-semibold tracking-wider text-zinc-500 uppercase">
+			Utama
+		</span>
+
 		<a
-			href="/"
+			href={resolve('/')}
 			onclick={onItemClick}
-			class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left font-medium transition-colors {page.url.pathname === '/' ? 'bg-zinc-800 text-zinc-100 shadow-xs' : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'}"
+			class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left font-medium transition-colors {page
+				.url.pathname === '/'
+				? 'border border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
+				: 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'}"
 		>
-			<LayoutDashboard class="h-4 w-4 {page.url.pathname === '/' ? 'text-zinc-100' : 'text-zinc-400'}" />
-			<span>Signal Terminal</span>
+			<CandlestickChart
+				class="h-4 w-4 {page.url.pathname === '/' ? 'text-emerald-400' : 'text-zinc-400'}"
+			/>
+			<span>Chart Pro</span>
 		</a>
 
 		<a
-			href="/guide"
+			href={resolve('/signals')}
 			onclick={onItemClick}
-			class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left font-medium transition-colors {page.url.pathname === '/guide' ? 'bg-zinc-800 text-zinc-100 shadow-xs' : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'}"
+			class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left font-medium transition-colors {page
+				.url.pathname === '/signals'
+				? 'border border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
+				: 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'}"
 		>
-			<BookOpen class="h-4 w-4 {page.url.pathname === '/guide' ? 'text-zinc-100' : 'text-zinc-400'}" />
-			<span>User Guide</span>
-			<span class="ml-auto rounded bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-mono font-medium text-sky-400 border border-sky-500/30">Docs</span>
+			<Activity
+				class="h-4 w-4 {page.url.pathname === '/signals' ? 'text-emerald-400' : 'text-zinc-400'}"
+			/>
+			<span>Signal</span>
+			{#if marketStore.signal && (marketStore.signal.direction === 'LONG' || marketStore.signal.direction === 'SHORT')}
+				<span
+					class="ml-auto rounded px-1.5 py-0.5 font-mono text-[9px] font-bold {marketStore.signal
+						.direction === 'LONG'
+						? 'bg-emerald-500/20 text-emerald-300'
+						: 'bg-rose-500/20 text-rose-300'}"
+				>
+					{marketStore.signal.direction}
+				</span>
+			{/if}
 		</a>
 
+		<span class="mt-3 px-3 pb-1 text-[9px] font-semibold tracking-wider text-zinc-500 uppercase">
+			Tools & Riset
+		</span>
+
 		<a
-			href="/scanner"
+			href={resolve('/scanner')}
 			onclick={onItemClick}
-			class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left font-medium transition-colors {page.url.pathname === '/scanner' ? 'bg-zinc-800 text-zinc-100 shadow-xs' : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'}"
+			class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left font-medium transition-colors {page
+				.url.pathname === '/scanner'
+				? 'bg-zinc-800 text-zinc-100 shadow-xs'
+				: 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'}"
 		>
-			<RadioTower class="h-4 w-4 {page.url.pathname === '/scanner' ? 'text-zinc-100' : 'text-zinc-400'}" />
+			<RadioTower
+				class="h-4 w-4 {page.url.pathname === '/scanner' ? 'text-zinc-100' : 'text-zinc-400'}"
+			/>
 			<span>Scanner</span>
-			<span class="ml-auto rounded bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-mono font-medium text-emerald-400 border border-emerald-500/30">Live</span>
+			<span
+				class="ml-auto rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-medium text-emerald-400"
+			>
+				Live
+			</span>
 		</a>
 
 		<a
-			href="/backtest"
+			href={resolve('/backtest')}
 			onclick={onItemClick}
-			class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left font-medium transition-colors {page.url.pathname === '/backtest' ? 'bg-zinc-800 text-zinc-100 shadow-xs' : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'}"
+			class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left font-medium transition-colors {page
+				.url.pathname === '/backtest'
+				? 'bg-zinc-800 text-zinc-100 shadow-xs'
+				: 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'}"
 		>
-			<History class="h-4 w-4 {page.url.pathname === '/backtest' ? 'text-zinc-100' : 'text-zinc-400'}" />
+			<History
+				class="h-4 w-4 {page.url.pathname === '/backtest' ? 'text-zinc-100' : 'text-zinc-400'}"
+			/>
 			<span>Backtest</span>
 		</a>
 
-		<button
+		<a
+			href={resolve('/guide')}
 			onclick={onItemClick}
-			class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left font-medium text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200 transition-colors"
+			class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left font-medium transition-colors {page
+				.url.pathname === '/guide'
+				? 'bg-zinc-800 text-zinc-100 shadow-xs'
+				: 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'}"
 		>
-			<Settings class="h-4 w-4 text-zinc-400" />
-			<span>Settings</span>
-		</button>
+			<BookOpen
+				class="h-4 w-4 {page.url.pathname === '/guide' ? 'text-zinc-100' : 'text-zinc-400'}"
+			/>
+			<span>User Guide</span>
+			<span
+				class="ml-auto rounded border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[9px] font-medium text-sky-400"
+			>
+				Docs
+			</span>
+		</a>
 	</nav>
 
 	<div class="my-4 border-t border-zinc-800/80"></div>
 
-	<!-- Watchlist Section -->
-	<div class="flex flex-1 flex-col gap-2 min-h-0">
-		<div class="flex items-center justify-between px-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+	<div class="flex min-h-0 flex-1 flex-col gap-2">
+		<div
+			class="flex items-center justify-between px-2 text-[10px] font-semibold tracking-wider text-zinc-400 uppercase"
+		>
 			<div class="flex items-center gap-1.5">
 				<Bookmark class="h-3 w-3 text-zinc-400" />
 				<span>Watchlist</span>
@@ -81,7 +144,7 @@
 				{#if onOpenSearch}
 					<button
 						onclick={onOpenSearch}
-						class="flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] text-zinc-300 hover:text-white hover:bg-zinc-800 border border-zinc-700/60 transition-colors"
+						class="flex cursor-pointer items-center gap-1 rounded border border-zinc-700/60 px-1.5 py-0.5 text-[9px] text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white"
 						title="Add pair"
 					>
 						<Plus class="h-2.5 w-2.5" /> Add
@@ -91,20 +154,33 @@
 		</div>
 
 		<div class="flex flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5">
-			{#each marketStore.watchlist as sym}
+			{#each marketStore.watchlist as sym (sym)}
 				{@const isActive = marketStore.symbol === sym}
-				<div class="group flex items-center justify-between rounded-lg border px-2.5 py-2 transition-colors {isActive ? 'border-zinc-700 bg-zinc-800/70 text-zinc-100' : 'border-zinc-800/80 bg-zinc-900/30 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-850'}"
+				<div
+					class="group flex items-center justify-between rounded-lg border px-2.5 py-2 transition-colors {isActive
+						? 'border-zinc-700 bg-zinc-800/70 text-zinc-100'
+						: 'hover:bg-zinc-850 border-zinc-800/80 bg-zinc-900/30 text-zinc-300 hover:border-zinc-700'}"
 				>
 					<button
 						onclick={() => handleSymbolSelect(sym)}
-						class="flex-1 text-left flex items-center justify-between cursor-pointer"
+						class="flex flex-1 cursor-pointer items-center justify-between text-left"
 					>
 						<div>
-							<div class="font-semibold text-xs font-mono {isActive ? 'text-zinc-100' : 'text-zinc-300'}">{sym}</div>
-							<div class="text-[9px] text-zinc-500">Bybit Linear</div>
+							<div
+								class="font-mono text-xs font-semibold {isActive
+									? 'text-zinc-100'
+									: 'text-zinc-300'}"
+							>
+								{sym}
+							</div>
+							<div class="text-[9px] text-zinc-500">
+								{EXCHANGE_META[marketStore.exchange].label}
+							</div>
 						</div>
 						{#if isActive}
-							<span class="rounded bg-zinc-700/80 px-1.5 py-0.5 text-[9px] font-mono font-medium text-zinc-200">
+							<span
+								class="rounded bg-zinc-700/80 px-1.5 py-0.5 font-mono text-[9px] font-medium text-zinc-200"
+							>
 								ACTIVE
 							</span>
 						{/if}
@@ -116,7 +192,7 @@
 								e.stopPropagation();
 								marketStore.removeFromWatchlist(sym);
 							}}
-							class="opacity-0 group-hover:opacity-100 p-1 text-zinc-500 hover:text-rose-400 transition ml-1 cursor-pointer"
+							class="ml-1 cursor-pointer p-1 text-zinc-500 opacity-0 transition group-hover:opacity-100 hover:text-rose-400"
 							title="Remove from watchlist"
 						>
 							<X class="h-3 w-3" />
