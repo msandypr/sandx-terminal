@@ -1,42 +1,63 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import {
-	fetchAndCacheBybitKlines,
-	fetchBybitDerivatives,
-	fetchBybitOpenInterestHistory,
-	saveSignalToDb
-} from '$lib/server/bybit';
+	fetchAndCacheKlines,
+	fetchDerivatives,
+	fetchKeyPriceLevels,
+	fetchOpenInterestHistory
+} from '$lib/server/exchange';
 import { generateSignal } from '$lib/signal/generator';
 import { computeIndicators } from '$lib/indicators';
 import { detectMarketRegime } from '$lib/analysis/regime';
-import type { Timeframe, TimeframeAnalysis } from '$lib/types/market';
+import {
+	isValidSymbol,
+	MTF_TIMEFRAMES,
+	parseExchange,
+	parseTimeframe,
+	type Candle,
+	type TimeframeAnalysis
+} from '$lib/types/market';
 
 export const GET: RequestHandler = async ({ params, url }) => {
 	const symbol = (params.symbol || 'BTCUSDT').toUpperCase();
-	const requestedTf = (url.searchParams.get('timeframe') as Timeframe) || '1h';
+	if (!isValidSymbol(symbol)) {
+		return json({ success: false, error: 'Invalid symbol parameter' }, { status: 400 });
+	}
+
+	const requestedTf = parseTimeframe(url.searchParams.get('timeframe'), '1h');
+	if (!requestedTf) {
+		return json({ success: false, error: 'Invalid timeframe parameter' }, { status: 400 });
+	}
+
+	const exchange = parseExchange(url.searchParams.get('exchange'), 'binance_perp');
+	if (!exchange) {
+		return json({ success: false, error: 'Invalid exchange parameter' }, { status: 400 });
+	}
 
 	try {
-		// Parallel fetch for all 4 key timeframes + Bybit V5 derivatives + Open Interest history
-		const [c15m, c1h, c4h, c1d, derivatives, oiHistory] = await Promise.all([
-			fetchAndCacheBybitKlines(symbol, '15m', 500),
-			fetchAndCacheBybitKlines(symbol, '1h', 500),
-			fetchAndCacheBybitKlines(symbol, '4h', 500),
-			fetchAndCacheBybitKlines(symbol, '1d', 500),
-			fetchBybitDerivatives(symbol),
-			fetchBybitOpenInterestHistory(symbol, requestedTf, 30)
+		const needsActiveFetch = !(MTF_TIMEFRAMES as readonly string[]).includes(requestedTf);
+
+		const [c15m, c1h, c4h, c1d, activeExtra, derivatives, oiHistory] = await Promise.all([
+			fetchAndCacheKlines(symbol, '15m', 500, exchange),
+			fetchAndCacheKlines(symbol, '1h', 500, exchange),
+			fetchAndCacheKlines(symbol, '4h', 500, exchange),
+			fetchAndCacheKlines(symbol, '1d', 500, exchange),
+			needsActiveFetch
+				? fetchAndCacheKlines(symbol, requestedTf, 500, exchange)
+				: Promise.resolve(null),
+			fetchDerivatives(symbol, exchange),
+			fetchOpenInterestHistory(symbol, requestedTf, 30, exchange)
 		]);
 
-		const candleMap: Record<Timeframe, typeof c15m> = {
+		const mtfMap: Record<(typeof MTF_TIMEFRAMES)[number], Candle[]> = {
 			'15m': c15m,
 			'1h': c1h,
 			'4h': c4h,
 			'1d': c1d
 		};
 
-		// Compute Multi-timeframe analysis matrix
-		const timeframes: Timeframe[] = ['15m', '1h', '4h', '1d'];
-		const mtfAnalysis: TimeframeAnalysis[] = timeframes.map((tf) => {
-			const tfCandles = candleMap[tf];
+		const mtfAnalysis: TimeframeAnalysis[] = MTF_TIMEFRAMES.map((tf) => {
+			const tfCandles = mtfMap[tf];
 			const indicators = computeIndicators(tfCandles);
 			const regime = detectMarketRegime(tfCandles, indicators);
 
@@ -49,14 +70,20 @@ export const GET: RequestHandler = async ({ params, url }) => {
 				regime: regime.regime,
 				bias,
 				score: regime.trendStrength,
-				indicators: indicators.latest,
-				candles: tfCandles
+				indicators: indicators.latest
 			};
 		});
 
-		// Generate signal with institutional alpha for requested timeframe
-		const activeCandles = candleMap[requestedTf] || c1h;
-		const htfCandles = requestedTf === '15m' ? c1h : requestedTf === '1h' ? c4h : c1d;
+		const activeCandles =
+			activeExtra ?? mtfMap[requestedTf as (typeof MTF_TIMEFRAMES)[number]] ?? c1h;
+		const htfCandles =
+			requestedTf === '1m' || requestedTf === '3m' || requestedTf === '5m' || requestedTf === '15m'
+				? c1h
+				: requestedTf === '30m' || requestedTf === '1h' || requestedTf === '2h'
+					? c4h
+					: c1d;
+
+		const [levels] = await Promise.all([fetchKeyPriceLevels(symbol, exchange, c1d)]);
 
 		const signal = generateSignal({
 			symbol,
@@ -67,20 +94,20 @@ export const GET: RequestHandler = async ({ params, url }) => {
 			oiHistory
 		});
 
-		// Save generated signal to local SQLite
-		saveSignalToDb(signal);
-
 		return json({
 			success: true,
+			exchange,
 			symbol,
 			timeframe: requestedTf,
 			candles: activeCandles,
 			derivatives,
+			levels,
 			signal,
 			mtfAnalysis
 		});
-	} catch (err: any) {
+	} catch (err: unknown) {
+		const message = err instanceof Error ? err.message : 'Failed to fetch market data';
 		console.error(`[API /api/market/${symbol} Error]:`, err);
-		return json({ success: false, error: err?.message || 'Failed to fetch market data' }, { status: 500 });
+		return json({ success: false, error: message }, { status: 500 });
 	}
 };

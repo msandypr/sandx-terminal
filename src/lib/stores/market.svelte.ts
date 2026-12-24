@@ -1,34 +1,44 @@
-import type { Candle, DerivativesData, Timeframe, TimeframeAnalysis } from '../types/market';
+import type {
+	Candle,
+	DerivativesData,
+	ExchangeId,
+	KeyPriceLevels,
+	Timeframe,
+	TimeframeAnalysis
+} from '../types/market';
 import type { Signal } from '../types/signal';
 import { computeIndicators, type ComputedIndicators } from '../indicators';
 import { detectMarketRegime, type RegimeAnalysisResult } from '../analysis/regime';
-import { BybitFuturesWebSocket, type WSStatus, type TickerUpdate } from '../api/bybit-ws';
+import {
+	LiveMarketWebSocket,
+	type CandleUpdate,
+	type TickerUpdate,
+	type WSStatus
+} from '../api/live-ws';
 
 class MarketState {
+	exchange = $state<ExchangeId>('binance_perp');
 	symbol = $state<string>('BTCUSDT');
 	timeframe = $state<Timeframe>('1h');
 	candles = $state<Candle[]>([]);
 	derivatives = $state<DerivativesData | null>(null);
+	levels = $state<KeyPriceLevels>({ pdh: null, pdl: null, pwh: null, pwl: null });
 	signal = $state<Signal | null>(null);
 	mtfAnalysis = $state<TimeframeAnalysis[]>([]);
 	wsStatus = $state<WSStatus>('DISCONNECTED');
+	wsLatencyMs = $state<number | null>(null);
 	loading = $state<boolean>(false);
 	error = $state<string | null>(null);
 	livePrice = $state<number | null>(null);
 	lastTickDirection = $state<'UP' | 'DOWN' | 'NONE'>('NONE');
 	latestCandleTick = $state<Candle | null>(null);
 
-	watchlist = $state<string[]>([
-		'BTCUSDT',
-		'ETHUSDT',
-		'SOLUSDT',
-		'XRPUSDT',
-		'DOGEUSDT',
-		'SUIUSDT'
-	]);
+	watchlist = $state<string[]>(['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT', 'SUIUSDT']);
 
-	private wsClient: BybitFuturesWebSocket | null = null;
-	private tickTimeout: any = null;
+	private wsClient: LiveMarketWebSocket | null = null;
+	private tickTimeout: ReturnType<typeof setTimeout> | null = null;
+	private fetchController: AbortController | null = null;
+	private fetchSeq = 0;
 
 	constructor() {
 		if (typeof window !== 'undefined') {
@@ -37,11 +47,12 @@ class MarketState {
 				if (saved) {
 					this.watchlist = JSON.parse(saved);
 				}
-			} catch (e) {}
+			} catch {
+				// Ignore corrupt or blocked localStorage on startup.
+			}
 		}
 	}
 
-	// Derived computations
 	indicators = $derived<ComputedIndicators | null>(
 		this.candles.length >= 20 ? computeIndicators(this.candles) : null
 	);
@@ -53,53 +64,84 @@ class MarketState {
 	);
 
 	currentPrice = $derived<number>(
-		this.livePrice ??
-			(this.candles.length > 0 ? this.candles[this.candles.length - 1].close : 0)
+		this.livePrice ?? (this.candles.length > 0 ? this.candles[this.candles.length - 1].close : 0)
 	);
 
-	async fetchMarketData(sym?: string, tf?: Timeframe) {
+	async fetchMarketData(sym?: string, tf?: Timeframe, ex?: ExchangeId) {
 		if (sym) this.symbol = sym.toUpperCase();
 		if (tf) this.timeframe = tf;
+		if (ex) this.exchange = ex;
+
+		this.fetchController?.abort();
+		const controller = new AbortController();
+		this.fetchController = controller;
+		const seq = ++this.fetchSeq;
 
 		this.loading = true;
 		this.error = null;
 
 		try {
-			const res = await fetch(`/api/market/${this.symbol}?timeframe=${this.timeframe}`);
+			const res = await fetch(
+				`/api/market/${this.symbol}?timeframe=${this.timeframe}&exchange=${this.exchange}`,
+				{ signal: controller.signal }
+			);
 			const data = await res.json();
 
+			if (seq !== this.fetchSeq) return;
 			if (!data.success) {
 				throw new Error(data.error || 'Failed to fetch market data');
 			}
 
 			this.candles = data.candles;
 			this.derivatives = data.derivatives;
+			this.levels = data.levels ?? { pdh: null, pdl: null, pwh: null, pwl: null };
 			this.signal = data.signal;
 			this.mtfAnalysis = data.mtfAnalysis;
 
 			if (this.candles.length > 0) {
 				this.livePrice = this.candles[this.candles.length - 1].close;
 			}
-		} catch (err: any) {
-			this.error = err.message || 'Error loading market data';
+		} catch (err: unknown) {
+			if (err instanceof DOMException && err.name === 'AbortError') return;
+			if (seq !== this.fetchSeq) return;
+			this.error = err instanceof Error ? err.message : 'Error loading market data';
 			console.error('[MarketState Fetch Error]:', err);
 		} finally {
-			this.loading = false;
+			if (seq === this.fetchSeq) {
+				this.loading = false;
+			}
 		}
 	}
 
-	async setSymbol(newSymbol: string) {
+	async setSymbol(newSymbol: string, newTimeframe?: Timeframe, newExchange?: ExchangeId) {
 		const sym = newSymbol.toUpperCase();
-		if (this.symbol !== sym) {
+		const tfChanged = newTimeframe !== undefined && newTimeframe !== this.timeframe;
+		const exChanged = newExchange !== undefined && newExchange !== this.exchange;
+		if (this.symbol !== sym || tfChanged || exChanged) {
 			this.symbol = sym;
+			if (newTimeframe) this.timeframe = newTimeframe;
+			if (newExchange) this.exchange = newExchange;
 			this.livePrice = null;
+			this.latestCandleTick = null;
+			this.wsLatencyMs = null;
 			this.startLiveStream();
 			await this.fetchMarketData();
 		}
 	}
 
+	async setExchange(ex: ExchangeId) {
+		if (this.exchange === ex) return;
+		this.exchange = ex;
+		this.livePrice = null;
+		this.latestCandleTick = null;
+		this.wsLatencyMs = null;
+		this.startLiveStream();
+		await this.fetchMarketData();
+	}
+
 	async setTimeframe(tf: Timeframe) {
 		this.timeframe = tf;
+		this.latestCandleTick = null;
 		if (this.wsClient) {
 			this.wsClient.setTimeframe(tf);
 		}
@@ -124,7 +166,9 @@ class MarketState {
 		if (typeof window !== 'undefined') {
 			try {
 				localStorage.setItem('crypto_terminal_watchlist', JSON.stringify(this.watchlist));
-			} catch (e) {}
+			} catch {
+				// Ignore storage quota or private-mode failures.
+			}
 		}
 	}
 
@@ -132,13 +176,18 @@ class MarketState {
 		if (typeof window === 'undefined') return;
 		if (this.wsClient) this.wsClient.cleanup();
 
-		this.wsClient = new BybitFuturesWebSocket(this.symbol, this.timeframe);
+		this.wsClient = new LiveMarketWebSocket(this.symbol, this.timeframe, this.exchange);
 
 		this.wsClient.onStatus((status) => {
 			this.wsStatus = status;
 		});
 
 		this.wsClient.onTicker((ticker: TickerUpdate) => {
+			if (ticker.symbol !== this.symbol) return;
+			if (ticker.latencyMs !== undefined) {
+				this.wsLatencyMs = ticker.latencyMs;
+			}
+
 			if (this.livePrice !== null) {
 				if (ticker.price > this.livePrice) {
 					this.lastTickDirection = 'UP';
@@ -156,7 +205,7 @@ class MarketState {
 
 			if (this.derivatives) {
 				this.derivatives.markPrice = ticker.price;
-				if (ticker.priceChangePercent !== undefined && !isNaN(ticker.priceChangePercent)) {
+				if (!isNaN(ticker.priceChangePercent)) {
 					this.derivatives.priceChangePercent24h = ticker.priceChangePercent;
 				}
 				if (ticker.highPrice > 0) {
@@ -171,18 +220,22 @@ class MarketState {
 			}
 		});
 
-		this.wsClient.onCandle((updatedCandle: Candle) => {
+		this.wsClient.onCandle((updatedCandle: CandleUpdate) => {
+			if (updatedCandle.symbol !== this.symbol || updatedCandle.timeframe !== this.timeframe)
+				return;
+			if (updatedCandle.latencyMs !== undefined) {
+				this.wsLatencyMs = updatedCandle.latencyMs;
+			}
 			if (this.candles.length === 0) return;
+
 			const lastIdx = this.candles.length - 1;
 			const lastCandle = this.candles[lastIdx];
 
 			this.latestCandleTick = updatedCandle;
 
 			if (lastCandle.timestamp === updatedCandle.timestamp) {
-				// Update current active candle in-place
 				this.candles[lastIdx] = updatedCandle;
 			} else if (updatedCandle.timestamp > lastCandle.timestamp) {
-				// New candle closed and opened
 				this.candles = [...this.candles.slice(1), updatedCandle];
 			}
 		});
@@ -191,6 +244,7 @@ class MarketState {
 	}
 
 	cleanup() {
+		this.fetchController?.abort();
 		if (this.tickTimeout) clearTimeout(this.tickTimeout);
 		if (this.wsClient) {
 			this.wsClient.cleanup();

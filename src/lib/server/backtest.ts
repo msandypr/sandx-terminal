@@ -1,10 +1,11 @@
-import { fetchAndCacheBybitKlines } from './bybit';
+import { fetchAndCacheKlines } from './exchange';
 import { generateSignal } from '../signal/generator';
-import type { Timeframe, Candle } from '../types/market';
+import type { ExchangeId, Timeframe } from '../types/market';
 
 export type BacktestParams = {
 	symbol: string;
 	timeframe: Timeframe;
+	exchange?: ExchangeId;
 	candleCount?: number;
 	minScore?: number;
 	minRiskReward?: number;
@@ -54,7 +55,6 @@ export type BacktestResult = {
 		profitFactor: number;
 		totalR: number;
 		maxDrawdownR: number;
-		maxDrawdownPercent: number;
 		expectancyR: number;
 		avgHoldingBars: number;
 	};
@@ -66,16 +66,18 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 	const {
 		symbol = 'BTCUSDT',
 		timeframe = '1h',
+		exchange = 'binance_perp',
 		candleCount = 500,
 		minScore = 70,
 		minRiskReward = 1.5,
 		maxHoldingBars = 36
 	} = params;
 
-	// 1. Fetch historical candles
-	const candles = await fetchAndCacheBybitKlines(symbol, timeframe, candleCount);
+	const candles = await fetchAndCacheKlines(symbol, timeframe, candleCount, exchange);
 	if (!candles || candles.length < 60) {
-		throw new Error(`Insufficient historical candles for ${symbol} ${timeframe} (got ${candles?.length || 0})`);
+		throw new Error(
+			`Insufficient historical candles for ${symbol} ${timeframe} (got ${candles?.length || 0})`
+		);
 	}
 
 	const trades: BacktestTrade[] = [];
@@ -108,7 +110,7 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 		strategy: string;
 	} | null = null;
 
-	// Walk forward starting from index 50 (ensuring sufficient warm-up data for indicators)
+	// shortcut: O(n^2) slice recompute per bar; precompute indicator series if candleCount > 1000
 	for (let i = 50; i < candles.length; i++) {
 		const currentCandle = candles[i];
 
@@ -128,7 +130,8 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 					status = 'LOSS';
 					exitPrice = activeTrade.stopLoss;
 					rMultiple = -1.0;
-					pnlPercent = ((activeTrade.stopLoss - activeTrade.entryPrice) / activeTrade.entryPrice) * 100;
+					pnlPercent =
+						((activeTrade.stopLoss - activeTrade.entryPrice) / activeTrade.entryPrice) * 100;
 				}
 				// Take Profit hit
 				else if (currentCandle.high >= activeTrade.takeProfit) {
@@ -136,7 +139,8 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 					status = 'WIN';
 					exitPrice = activeTrade.takeProfit;
 					rMultiple = activeTrade.riskReward;
-					pnlPercent = ((activeTrade.takeProfit - activeTrade.entryPrice) / activeTrade.entryPrice) * 100;
+					pnlPercent =
+						((activeTrade.takeProfit - activeTrade.entryPrice) / activeTrade.entryPrice) * 100;
 				}
 				// Max holding timeout
 				else if (holdingBars >= maxHoldingBars) {
@@ -155,7 +159,8 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 					status = 'LOSS';
 					exitPrice = activeTrade.stopLoss;
 					rMultiple = -1.0;
-					pnlPercent = ((activeTrade.entryPrice - activeTrade.stopLoss) / activeTrade.entryPrice) * 100;
+					pnlPercent =
+						((activeTrade.entryPrice - activeTrade.stopLoss) / activeTrade.entryPrice) * 100;
 				}
 				// Take Profit hit
 				else if (currentCandle.low <= activeTrade.takeProfit) {
@@ -163,7 +168,8 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 					status = 'WIN';
 					exitPrice = activeTrade.takeProfit;
 					rMultiple = activeTrade.riskReward;
-					pnlPercent = ((activeTrade.entryPrice - activeTrade.takeProfit) / activeTrade.entryPrice) * 100;
+					pnlPercent =
+						((activeTrade.entryPrice - activeTrade.takeProfit) / activeTrade.entryPrice) * 100;
 				}
 				// Max holding timeout
 				else if (holdingBars >= maxHoldingBars) {
@@ -263,12 +269,18 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 	const winRate = totalTrades > 0 ? Number(((wins / totalTrades) * 100).toFixed(1)) : 0;
 
 	const grossWins = trades.filter((t) => t.rMultiple > 0).reduce((acc, t) => acc + t.rMultiple, 0);
-	const grossLosses = Math.abs(trades.filter((t) => t.rMultiple < 0).reduce((acc, t) => acc + t.rMultiple, 0));
-	const profitFactor = grossLosses > 0 ? Number((grossWins / grossLosses).toFixed(2)) : grossWins > 0 ? 99.9 : 0;
+	const grossLosses = Math.abs(
+		trades.filter((t) => t.rMultiple < 0).reduce((acc, t) => acc + t.rMultiple, 0)
+	);
+	const profitFactor =
+		grossLosses > 0 ? Number((grossWins / grossLosses).toFixed(2)) : grossWins > 0 ? 99.9 : 0;
 
 	const totalR = Number(currentEquityR.toFixed(2));
 	const expectancyR = totalTrades > 0 ? Number((totalR / totalTrades).toFixed(2)) : 0;
-	const avgHoldingBars = totalTrades > 0 ? Math.round(trades.reduce((acc, t) => acc + t.holdingBars, 0) / totalTrades) : 0;
+	const avgHoldingBars =
+		totalTrades > 0
+			? Math.round(trades.reduce((acc, t) => acc + t.holdingBars, 0) / totalTrades)
+			: 0;
 
 	return {
 		symbol,
@@ -287,7 +299,6 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 			profitFactor,
 			totalR,
 			maxDrawdownR: Number(maxDrawdownR.toFixed(2)),
-			maxDrawdownPercent: Number(((maxDrawdownR / (peakEquityR || 1)) * 100).toFixed(1)),
 			expectancyR,
 			avgHoldingBars
 		},
