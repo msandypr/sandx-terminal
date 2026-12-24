@@ -1,3 +1,128 @@
+export const VALID_EXCHANGES = ['binance_perp', 'binance_spot', 'bybit_perp'] as const;
+
+export type ExchangeId = (typeof VALID_EXCHANGES)[number];
+
+export const EXCHANGE_META: Record<
+	ExchangeId,
+	{ label: string; badge: string; hasDerivatives: boolean }
+> = {
+	binance_perp: { label: 'Binance · Perp', badge: 'BINANCE PERP', hasDerivatives: true },
+	binance_spot: { label: 'Binance · Spot', badge: 'BINANCE', hasDerivatives: false },
+	bybit_perp: { label: 'Bybit · Perp', badge: 'BYBIT PERP', hasDerivatives: true }
+};
+
+export function parseExchange(
+	value: string | null | undefined,
+	fallback?: ExchangeId
+): ExchangeId | null {
+	if (!value) return fallback ?? null;
+	return (VALID_EXCHANGES as readonly string[]).includes(value) ? (value as ExchangeId) : null;
+}
+
+export const VALID_TIMEFRAMES = [
+	'1m',
+	'3m',
+	'5m',
+	'15m',
+	'30m',
+	'1h',
+	'2h',
+	'4h',
+	'6h',
+	'12h',
+	'1d',
+	'3d',
+	'1w'
+] as const;
+
+export const MTF_TIMEFRAMES = ['15m', '1h', '4h', '1d'] as const;
+
+export type Timeframe = (typeof VALID_TIMEFRAMES)[number];
+
+export const TIMEFRAME_LABELS: Record<Timeframe, string> = {
+	'1m': '1m',
+	'3m': '3m',
+	'5m': '5m',
+	'15m': '15m',
+	'30m': '30m',
+	'1h': '1h',
+	'2h': '2h',
+	'4h': '4h',
+	'6h': '6h',
+	'12h': '12h',
+	'1d': '1D',
+	'3d': '3D',
+	'1w': '1W'
+};
+
+export const TIMEFRAME_SECONDS: Record<Timeframe, number> = {
+	'1m': 60,
+	'3m': 180,
+	'5m': 300,
+	'15m': 900,
+	'30m': 1800,
+	'1h': 3600,
+	'2h': 7200,
+	'4h': 14400,
+	'6h': 21600,
+	'12h': 43200,
+	'1d': 86400,
+	'3d': 259200,
+	'1w': 604800
+};
+
+export function parseTimeframe(
+	value: string | null | undefined,
+	fallback?: Timeframe
+): Timeframe | null {
+	if (!value) return fallback ?? null;
+	return (VALID_TIMEFRAMES as readonly string[]).includes(value) ? (value as Timeframe) : null;
+}
+
+export function isValidSymbol(symbol: string): boolean {
+	return /^[A-Z0-9]{2,20}$/.test(symbol);
+}
+
+const BYBIT_INTERVAL_MAP: Record<Timeframe, string> = {
+	'1m': '1',
+	'3m': '3',
+	'5m': '5',
+	'15m': '15',
+	'30m': '30',
+	'1h': '60',
+	'2h': '120',
+	'4h': '240',
+	'6h': '360',
+	'12h': '720',
+	'1d': 'D',
+	'3d': 'D',
+	'1w': 'W'
+};
+
+export function mapTimeframeToBybit(tf: Timeframe): string {
+	return BYBIT_INTERVAL_MAP[tf] ?? '60';
+}
+
+export function mapTimeframeToBinance(tf: Timeframe): string {
+	return tf;
+}
+
+export function mapTimeframeToBybitOi(tf: Timeframe): string {
+	if (tf === '1m' || tf === '3m' || tf === '5m') return '5min';
+	if (tf === '15m' || tf === '30m') return '15min';
+	if (tf === '1h' || tf === '2h') return '1h';
+	if (tf === '4h' || tf === '6h' || tf === '12h') return '4h';
+	return '1d';
+}
+
+export function mapTimeframeToBinanceOi(tf: Timeframe): string {
+	if (tf === '1m' || tf === '3m' || tf === '5m') return '5m';
+	if (tf === '15m' || tf === '30m') return '15m';
+	if (tf === '1h' || tf === '2h') return '1h';
+	if (tf === '4h' || tf === '6h' || tf === '12h') return '4h';
+	return '1d';
+}
+
 export type Candle = {
 	symbol: string;
 	timeframe: string;
@@ -8,6 +133,13 @@ export type Candle = {
 	close: number;
 	volume: number;
 	quoteVolume?: number;
+};
+
+export type KeyPriceLevels = {
+	pdh: number | null;
+	pdl: number | null;
+	pwh: number | null;
+	pwl: number | null;
 };
 
 export type DerivativesData = {
@@ -26,11 +158,7 @@ export type DerivativesData = {
 };
 
 export type DeltaOiType =
-	| 'LONG_BUILDUP'
-	| 'SHORT_COVERING'
-	| 'SHORT_BUILDUP'
-	| 'LONG_LIQUIDATION'
-	| 'NEUTRAL';
+	'LONG_BUILDUP' | 'SHORT_COVERING' | 'SHORT_BUILDUP' | 'LONG_LIQUIDATION' | 'NEUTRAL';
 
 export type DeltaOiAnalysis = {
 	type: DeltaOiType;
@@ -42,11 +170,7 @@ export type DeltaOiAnalysis = {
 };
 
 export type DivergenceType =
-	| 'REGULAR_BULLISH'
-	| 'REGULAR_BEARISH'
-	| 'HIDDEN_BULLISH'
-	| 'HIDDEN_BEARISH'
-	| 'NONE';
+	'REGULAR_BULLISH' | 'REGULAR_BEARISH' | 'HIDDEN_BULLISH' | 'HIDDEN_BEARISH' | 'NONE';
 
 export type DivergenceAnalysis = {
 	type: DivergenceType;
@@ -70,7 +194,7 @@ export type FvgZone = {
 	type: 'BULLISH' | 'BEARISH';
 	top: number;
 	bottom: number;
-	midpoint: number; // Consequent Encroachment (50%)
+	midpoint: number;
 	isMitigated: boolean;
 };
 
@@ -107,44 +231,7 @@ export type TechnicalIndicators = {
 };
 
 export type MarketRegimeType =
-	| 'TRENDING_BULL'
-	| 'TRENDING_BEAR'
-	| 'RANGING'
-	| 'HIGH_VOLATILITY'
-	| 'LOW_VOLATILITY'
-	| 'UNKNOWN';
-
-export type Timeframe = '15m' | '1h' | '4h' | '1d';
-
-export function mapTimeframeToBybit(tf: Timeframe): string {
-	switch (tf) {
-		case '15m':
-			return '15';
-		case '1h':
-			return '60';
-		case '4h':
-			return '240';
-		case '1d':
-			return 'D';
-		default:
-			return '60';
-	}
-}
-
-export function mapTimeframeToBybitOi(tf: Timeframe): string {
-	switch (tf) {
-		case '15m':
-			return '15min';
-		case '1h':
-			return '1h';
-		case '4h':
-			return '4h';
-		case '1d':
-			return '1d';
-		default:
-			return '1h';
-	}
-}
+	'TRENDING_BULL' | 'TRENDING_BEAR' | 'RANGING' | 'HIGH_VOLATILITY' | 'LOW_VOLATILITY' | 'UNKNOWN';
 
 export type TimeframeAnalysis = {
 	timeframe: Timeframe;
@@ -152,5 +239,4 @@ export type TimeframeAnalysis = {
 	bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
 	score: number;
 	indicators: TechnicalIndicators;
-	candles: Candle[];
 };
