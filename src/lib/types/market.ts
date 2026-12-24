@@ -138,8 +138,10 @@ export type Candle = {
 export type KeyPriceLevels = {
 	pdh: number | null;
 	pdl: number | null;
+	do: number | null;
 	pwh: number | null;
 	pwl: number | null;
+	wo: number | null;
 };
 
 export type DerivativesData = {
@@ -195,6 +197,7 @@ export type FvgZone = {
 	top: number;
 	bottom: number;
 	midpoint: number;
+	startTime?: number;
 	isMitigated: boolean;
 };
 

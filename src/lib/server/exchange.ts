@@ -346,15 +346,19 @@ export async function fetchKeyPriceLevels(
 		]);
 
 		const prevDay = dCandles.length >= 2 ? dCandles[dCandles.length - 2] : null;
+		const currDay = dCandles.length >= 1 ? dCandles[dCandles.length - 1] : null;
 		const prevWeek = wCandles.length >= 2 ? wCandles[wCandles.length - 2] : null;
+		const currWeek = wCandles.length >= 1 ? wCandles[wCandles.length - 1] : null;
 
 		return {
 			pdh: prevDay ? prevDay.high : null,
 			pdl: prevDay ? prevDay.low : null,
+			do: currDay ? currDay.open : null,
 			pwh: prevWeek ? prevWeek.high : null,
-			pwl: prevWeek ? prevWeek.low : null
+			pwl: prevWeek ? prevWeek.low : null,
+			wo: currWeek ? currWeek.open : null
 		};
 	} catch {
-		return { pdh: null, pdl: null, pwh: null, pwl: null };
+		return { pdh: null, pdl: null, do: null, pwh: null, pwl: null, wo: null };
 	}
 }

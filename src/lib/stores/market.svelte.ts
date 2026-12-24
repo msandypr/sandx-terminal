@@ -22,7 +22,14 @@ class MarketState {
 	timeframe = $state<Timeframe>('1h');
 	candles = $state<Candle[]>([]);
 	derivatives = $state<DerivativesData | null>(null);
-	levels = $state<KeyPriceLevels>({ pdh: null, pdl: null, pwh: null, pwl: null });
+	levels = $state<KeyPriceLevels>({
+		pdh: null,
+		pdl: null,
+		do: null,
+		pwh: null,
+		pwl: null,
+		wo: null
+	});
 	signal = $state<Signal | null>(null);
 	mtfAnalysis = $state<TimeframeAnalysis[]>([]);
 	wsStatus = $state<WSStatus>('DISCONNECTED');
@@ -94,7 +101,14 @@ class MarketState {
 
 			this.candles = data.candles;
 			this.derivatives = data.derivatives;
-			this.levels = data.levels ?? { pdh: null, pdl: null, pwh: null, pwl: null };
+			this.levels = data.levels ?? {
+				pdh: null,
+				pdl: null,
+				do: null,
+				pwh: null,
+				pwl: null,
+				wo: null
+			};
 			this.signal = data.signal;
 			this.mtfAnalysis = data.mtfAnalysis;
 

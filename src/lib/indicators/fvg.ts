@@ -41,6 +41,7 @@ export function findFairValueGaps(candles: Candle[]): FvgZone[] {
 				top,
 				bottom,
 				midpoint,
+				startTime: c1.timestamp,
 				isMitigated
 			});
 		}
@@ -64,6 +65,7 @@ export function findFairValueGaps(candles: Candle[]): FvgZone[] {
 				top,
 				bottom,
 				midpoint,
+				startTime: c1.timestamp,
 				isMitigated
 			});
 		}
