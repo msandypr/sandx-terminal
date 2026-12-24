@@ -8,7 +8,7 @@ import {
 } from '../indicators';
 import { detectMarketRegime } from '../analysis/regime';
 import { detectTradingSession } from '../analysis/session';
-import { calculateDeltaOi, type BybitOiPoint } from '../server/bybit';
+import { calculateDeltaOi, type BybitOiPoint } from '../analysis/oi';
 import { evaluateStrategies } from '../strategies';
 import { calculateSignalScore } from './scorer';
 import { evaluateRiskAndNoTrade } from './risk';
@@ -43,6 +43,7 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 				volume: 0,
 				derivatives: 0,
 				volatility: 0,
+				consensus: 0,
 				total: 0
 			},
 			probability: 0,
@@ -77,7 +78,7 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 	);
 
 	const nearestFvg = getNearestUnmitigatedFvg(candles);
-	const session = detectTradingSession();
+	const session = detectTradingSession(candles[candles.length - 1].timestamp);
 	const deltaOi = calculateDeltaOi(oiHistory, candles);
 
 	const institutional: InstitutionalAlpha = {
@@ -182,7 +183,9 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 		if (deltaOi.type === 'LONG_BUILDUP') {
 			reasons.push(`Delta OI confirms Long Buildup (+${deltaOi.deltaOiPercent}% OI)`);
 		} else if (deltaOi.type === 'SHORT_COVERING') {
-			risks.push(`Pump driven by Short Covering/Squeeze (${deltaOi.deltaOiPercent}% OI), vulnerable to sharp rejection`);
+			risks.push(
+				`Pump driven by Short Covering/Squeeze (${deltaOi.deltaOiPercent}% OI), vulnerable to sharp rejection`
+			);
 		}
 
 		if (divergence.type === 'HIDDEN_BULLISH') {
@@ -192,15 +195,21 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 		}
 
 		if (liquiditySweep.type === 'BULLISH_SFP') {
-			reasons.push(`Bullish SFP detected: Liquidity swept and reclaimed at $${formatPrice(liquiditySweep.sweepLevel)}`);
+			reasons.push(
+				`Bullish SFP detected: Liquidity swept and reclaimed at $${formatPrice(liquiditySweep.sweepLevel)}`
+			);
 		} else if (liquiditySweep.type === 'BEARISH_SFP') {
-			risks.push(`Bearish SFP overhead: Upper wick rejection at $${formatPrice(liquiditySweep.sweepLevel)}`);
+			risks.push(
+				`Bearish SFP overhead: Upper wick rejection at $${formatPrice(liquiditySweep.sweepLevel)}`
+			);
 		}
 	} else if (setup.direction === 'SHORT') {
 		if (deltaOi.type === 'SHORT_BUILDUP') {
 			reasons.push(`Delta OI confirms Short Buildup (+${deltaOi.deltaOiPercent}% OI)`);
 		} else if (deltaOi.type === 'LONG_LIQUIDATION') {
-			risks.push(`Drop driven by Long Liquidation flush (${deltaOi.deltaOiPercent}% OI), watch for absorption bounce`);
+			risks.push(
+				`Drop driven by Long Liquidation flush (${deltaOi.deltaOiPercent}% OI), watch for absorption bounce`
+			);
 		}
 
 		if (divergence.type === 'HIDDEN_BEARISH') {
@@ -210,7 +219,9 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 		}
 
 		if (liquiditySweep.type === 'BEARISH_SFP') {
-			reasons.push(`Bearish SFP detected: High swept and rejected at $${formatPrice(liquiditySweep.sweepLevel)}`);
+			reasons.push(
+				`Bearish SFP detected: High swept and rejected at $${formatPrice(liquiditySweep.sweepLevel)}`
+			);
 		}
 	}
 

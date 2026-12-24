@@ -15,7 +15,7 @@ export const TrendContinuationStrategy: Strategy = {
 		if (candles.length < 50) return null;
 
 		const currentPrice = candles[candles.length - 1].close;
-		const { ema20, ema50, ema200, rsi, atr, rvol } = indicators.latest;
+		const { ema20, ema50, rsi, atr, rvol } = indicators.latest;
 		const structure = indicators.structure;
 
 		if (!ema20 || !ema50 || !atr) return null;
@@ -47,9 +47,13 @@ export const TrendContinuationStrategy: Strategy = {
 				// Derivatives confirmation
 				if (derivatives) {
 					if (derivatives.fundingRate > 0.0003) {
-						risks.push(`Elevated funding rate (${(derivatives.fundingRate * 100).toFixed(4)}%) - Longs paying fees`);
+						risks.push(
+							`Elevated funding rate (${(derivatives.fundingRate * 100).toFixed(4)}%) - Longs paying fees`
+						);
 					} else if (derivatives.fundingRate < 0) {
-						reasons.push(`Negative funding (${(derivatives.fundingRate * 100).toFixed(4)}%) - Potential short squeeze support`);
+						reasons.push(
+							`Negative funding (${(derivatives.fundingRate * 100).toFixed(4)}%) - Potential short squeeze support`
+						);
 					}
 				}
 
@@ -64,7 +68,10 @@ export const TrendContinuationStrategy: Strategy = {
 				const takeProfit = currentPrice + riskDistance * 2.0;
 				const riskReward = 2.0;
 
-				if (structure.nearestResistance && structure.nearestResistance < currentPrice + riskDistance * 1.0) {
+				if (
+					structure.nearestResistance &&
+					structure.nearestResistance < currentPrice + riskDistance * 1.0
+				) {
 					risks.push(`Resistance level nearby at $${formatPrice(structure.nearestResistance)}`);
 				}
 
@@ -75,7 +82,14 @@ export const TrendContinuationStrategy: Strategy = {
 					stopLoss: roundPrice(stopLoss, currentPrice),
 					takeProfit: roundPrice(takeProfit, currentPrice),
 					riskReward,
-					confidence: Math.min(95, Math.round(regime.trendStrength * 0.5 + (currentRsi >= 48 && currentRsi <= 60 ? 30 : 20) + (rvol && rvol > 1 ? 15 : 5))),
+					confidence: Math.min(
+						95,
+						Math.round(
+							regime.trendStrength * 0.5 +
+								(currentRsi >= 48 && currentRsi <= 60 ? 30 : 20) +
+								(rvol && rvol > 1 ? 15 : 5)
+						)
+					),
 					reasons,
 					risks
 				};
@@ -105,7 +119,9 @@ export const TrendContinuationStrategy: Strategy = {
 					if (derivatives.fundingRate < -0.0002) {
 						risks.push(`Crowded shorts funding (${(derivatives.fundingRate * 100).toFixed(4)}%)`);
 					} else if (derivatives.fundingRate > 0.0001) {
-						reasons.push(`Positive funding (${(derivatives.fundingRate * 100).toFixed(4)}%) encourages downward pressure`);
+						reasons.push(
+							`Positive funding (${(derivatives.fundingRate * 100).toFixed(4)}%) encourages downward pressure`
+						);
 					}
 				}
 
@@ -118,7 +134,10 @@ export const TrendContinuationStrategy: Strategy = {
 				const takeProfit = currentPrice - riskDistance * 2.0;
 				const riskReward = 2.0;
 
-				if (structure.nearestSupport && structure.nearestSupport > currentPrice - riskDistance * 1.0) {
+				if (
+					structure.nearestSupport &&
+					structure.nearestSupport > currentPrice - riskDistance * 1.0
+				) {
 					risks.push(`Support level nearby at $${formatPrice(structure.nearestSupport)}`);
 				}
 
@@ -129,7 +148,14 @@ export const TrendContinuationStrategy: Strategy = {
 					stopLoss: roundPrice(stopLoss, currentPrice),
 					takeProfit: roundPrice(takeProfit, currentPrice),
 					riskReward,
-					confidence: Math.min(95, Math.round(regime.trendStrength * 0.5 + (currentRsi >= 40 && currentRsi <= 52 ? 30 : 20) + (rvol && rvol > 1 ? 15 : 5))),
+					confidence: Math.min(
+						95,
+						Math.round(
+							regime.trendStrength * 0.5 +
+								(currentRsi >= 40 && currentRsi <= 52 ? 30 : 20) +
+								(rvol && rvol > 1 ? 15 : 5)
+						)
+					),
 					reasons,
 					risks
 				};

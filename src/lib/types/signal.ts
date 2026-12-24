@@ -9,6 +9,7 @@ export type SignalScoreBreakdown = {
 	volume: number; // 0 - 100
 	derivatives: number; // 0 - 100
 	volatility: number; // 0 - 100
+	consensus: number; // 0 - 100
 	total: number; // 0 - 100
 };
 

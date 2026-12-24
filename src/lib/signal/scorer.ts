@@ -35,7 +35,7 @@ export function calculateSignalScore(
 	}
 
 	// 2. Structure Score (20 pts max)
-	let structureScore = 0;
+	let structureScore: number;
 	if (direction === 'LONG') {
 		if (structure.bias === 'BULLISH') structureScore = 90;
 		else if (structure.bias === 'RANGING') structureScore = 50;
@@ -68,13 +68,15 @@ export function calculateSignalScore(
 	}
 
 	// 3. Momentum Score (15 pts max)
-	let momentumScore = 50;
+	let momentumScore: number;
 	const currentRsi = rsi ?? 50;
 	if (direction === 'LONG') {
 		if (currentRsi >= 50 && currentRsi <= 68) momentumScore = 95;
 		else if (currentRsi > 68 && currentRsi <= 78) momentumScore = 70;
-		else if (currentRsi > 78) momentumScore = 30; // Overbought
-		else if (currentRsi >= 40 && currentRsi < 50) momentumScore = 65; // Pullback
+		else if (currentRsi > 78)
+			momentumScore = 30; // Overbought
+		else if (currentRsi >= 40 && currentRsi < 50)
+			momentumScore = 65; // Pullback
 		else momentumScore = 20;
 
 		// Divergence Confluence
@@ -88,7 +90,8 @@ export function calculateSignalScore(
 	} else {
 		if (currentRsi >= 32 && currentRsi <= 50) momentumScore = 95;
 		else if (currentRsi >= 22 && currentRsi < 32) momentumScore = 70;
-		else if (currentRsi < 22) momentumScore = 30; // Oversold
+		else if (currentRsi < 22)
+			momentumScore = 30; // Oversold
 		else if (currentRsi > 50 && currentRsi <= 60) momentumScore = 65;
 		else momentumScore = 20;
 
@@ -119,11 +122,13 @@ export function calculateSignalScore(
 	let derivativesScore = 50;
 	if (derivatives) {
 		if (direction === 'LONG') {
-			if (derivatives.fundingRate < 0) derivativesScore = 90; // Short squeeze potential
+			if (derivatives.fundingRate < 0)
+				derivativesScore = 90; // Short squeeze potential
 			else if (derivatives.fundingRate <= 0.0001) derivativesScore = 80;
 			else if (derivatives.fundingRate > 0.0003) derivativesScore = 35; // Crowded
 		} else {
-			if (derivatives.fundingRate > 0.0002) derivativesScore = 90; // Long squeeze potential
+			if (derivatives.fundingRate > 0.0002)
+				derivativesScore = 90; // Long squeeze potential
 			else if (derivatives.fundingRate >= 0) derivativesScore = 80;
 			else if (derivatives.fundingRate < -0.0002) derivativesScore = 35;
 		}
@@ -134,7 +139,8 @@ export function calculateSignalScore(
 		const oiType = institutional.deltaOi.type;
 		if (direction === 'LONG') {
 			if (oiType === 'LONG_BUILDUP') derivativesScore = Math.max(derivativesScore, 95);
-			else if (oiType === 'SHORT_COVERING') derivativesScore = Math.min(derivativesScore, 50); // Fragile
+			else if (oiType === 'SHORT_COVERING')
+				derivativesScore = Math.min(derivativesScore, 50); // Fragile
 			else if (oiType === 'SHORT_BUILDUP') derivativesScore = Math.min(derivativesScore, 30);
 		} else {
 			if (oiType === 'SHORT_BUILDUP') derivativesScore = Math.max(derivativesScore, 95);
@@ -144,7 +150,7 @@ export function calculateSignalScore(
 	}
 
 	// 6. Volatility Score (10 pts max)
-	let volatilityScore = 70;
+	let volatilityScore: number;
 	if (regime.regime === 'HIGH_VOLATILITY') volatilityScore = 35;
 	else if (regime.regime === 'LOW_VOLATILITY') volatilityScore = 55;
 	else volatilityScore = 85;
@@ -152,7 +158,10 @@ export function calculateSignalScore(
 	// 7. HTF Consensus Alignment (10 pts max)
 	let htfScore = 50;
 	if (htfBias) {
-		if ((direction === 'LONG' && htfBias === 'BULLISH') || (direction === 'SHORT' && htfBias === 'BEARISH')) {
+		if (
+			(direction === 'LONG' && htfBias === 'BULLISH') ||
+			(direction === 'SHORT' && htfBias === 'BEARISH')
+		) {
 			htfScore = 100;
 		} else if (htfBias === 'NEUTRAL') {
 			htfScore = 60;
@@ -178,6 +187,7 @@ export function calculateSignalScore(
 		volume: volumeScore,
 		derivatives: derivativesScore,
 		volatility: volatilityScore,
+		consensus: htfScore,
 		total: Math.min(100, Math.max(0, total))
 	};
 }

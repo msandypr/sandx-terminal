@@ -19,7 +19,6 @@ export function findFairValueGaps(candles: Candle[]): FvgZone[] {
 
 	for (let i = startIdx; i < len; i++) {
 		const c1 = candles[i - 2];
-		const c2 = candles[i - 1];
 		const c3 = candles[i];
 
 		// Bullish FVG: Candle 1 High < Candle 3 Low

@@ -1,5 +1,5 @@
 import type { Candle } from '../types/market';
-import { roundPrice } from '../utils';
+import { formatPrice, roundPrice } from '../utils';
 
 export type OrderBlockZone = {
 	type: 'BULLISH' | 'BEARISH';
@@ -34,7 +34,8 @@ export function findOrderBlocks(candles: Candle[], lookback: number = 50): Order
 
 		// 1. Bullish Order Block (Demand): Bearish candle followed by strong bullish expansion
 		const isBearishCandle = c.close < c.open;
-		const isStrongUpDisplacement = next1.close > next1.open && next2.close > next2.open && next1.close > c.high;
+		const isStrongUpDisplacement =
+			next1.close > next1.open && next2.close > next2.open && next1.close > c.high;
 
 		if (isBearishCandle && isStrongUpDisplacement && avgBody > cBody * 0.8) {
 			const top = c.high;
@@ -58,13 +59,14 @@ export function findOrderBlocks(candles: Candle[], lookback: number = 50): Order
 				candleIndex: i,
 				timestamp: c.timestamp,
 				isMitigated,
-				label: `Bullish OB ($${bottom.toFixed(1)} - $${top.toFixed(1)})`
+				label: `Bullish OB ($${formatPrice(bottom)} - $${formatPrice(top)})`
 			});
 		}
 
 		// 2. Bearish Order Block (Supply): Bullish candle followed by strong downward expansion
 		const isBullishCandle = c.close > c.open;
-		const isStrongDownDisplacement = next1.close < next1.open && next2.close < next2.open && next1.close < c.low;
+		const isStrongDownDisplacement =
+			next1.close < next1.open && next2.close < next2.open && next1.close < c.low;
 
 		if (isBullishCandle && isStrongDownDisplacement && avgBody > cBody * 0.8) {
 			const top = c.high;
@@ -88,7 +90,7 @@ export function findOrderBlocks(candles: Candle[], lookback: number = 50): Order
 				candleIndex: i,
 				timestamp: c.timestamp,
 				isMitigated,
-				label: `Bearish OB ($${bottom.toFixed(1)} - $${top.toFixed(1)})`
+				label: `Bearish OB ($${formatPrice(bottom)} - $${formatPrice(top)})`
 			});
 		}
 	}
