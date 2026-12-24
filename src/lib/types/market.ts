@@ -1,6 +1,15 @@
-export const VALID_EXCHANGES = ['binance_perp', 'binance_spot', 'bybit_perp'] as const;
+export const VALID_EXCHANGES = [
+	'binance_spot',
+	'bybit_spot',
+	'bingx_spot',
+	'bingx_perp',
+	'bybit_perp',
+	'binance_perp'
+] as const;
 
-export const GOLD_SYMBOLS = ['XAUUSDT', 'PAXGUSDT', 'XAUTUSDT'] as const;
+export const DEFAULT_EXCHANGE: ExchangeId = 'binance_spot';
+
+export const GOLD_SYMBOLS = ['PAXGUSDT', 'XAUTUSDT', 'XAUUSDT'] as const;
 
 export type GoldSymbol = (typeof GOLD_SYMBOLS)[number];
 
@@ -14,10 +23,20 @@ export const EXCHANGE_META: Record<
 	ExchangeId,
 	{ label: string; badge: string; hasDerivatives: boolean }
 > = {
-	binance_perp: { label: 'Binance · Perp', badge: 'BINANCE PERP', hasDerivatives: true },
 	binance_spot: { label: 'Binance · Spot', badge: 'BINANCE', hasDerivatives: false },
-	bybit_perp: { label: 'Bybit · Perp', badge: 'BYBIT PERP', hasDerivatives: true }
+	bybit_spot: { label: 'Bybit · Spot', badge: 'BYBIT', hasDerivatives: false },
+	bingx_spot: { label: 'BingX · Spot', badge: 'BINGX', hasDerivatives: false },
+	bingx_perp: { label: 'BingX · Perp', badge: 'BINGX PERP', hasDerivatives: true },
+	bybit_perp: { label: 'Bybit · Perp', badge: 'BYBIT PERP', hasDerivatives: true },
+	binance_perp: { label: 'Binance · Perp', badge: 'BINANCE PERP', hasDerivatives: true }
 };
+
+export function toBingxSymbol(symbol: string): string {
+	const up = symbol.toUpperCase();
+	if (up.includes('-')) return up;
+	if (up.endsWith('USDT') && up.length > 4) return `${up.slice(0, -4)}-USDT`;
+	return up;
+}
 
 export function parseExchange(
 	value: string | null | undefined,
@@ -104,6 +123,10 @@ export function mapTimeframeToBybit(tf: Timeframe): string {
 }
 
 export function mapTimeframeToBinance(tf: Timeframe): string {
+	return tf;
+}
+
+export function mapTimeframeToBingx(tf: Timeframe): string {
 	return tf;
 }
 

@@ -41,11 +41,19 @@ export class LiveMarketWebSocket {
 	constructor(
 		symbol: string = 'BTCUSDT',
 		timeframe: Timeframe = '1h',
-		exchange: ExchangeId = 'binance_perp'
+		exchange: ExchangeId = 'binance_spot'
 	) {
 		this.symbol = symbol.toUpperCase();
 		this.timeframe = timeframe;
 		this.exchange = exchange;
+	}
+
+	private get isBybit(): boolean {
+		return this.exchange === 'bybit_perp' || this.exchange === 'bybit_spot';
+	}
+
+	private get isBingx(): boolean {
+		return this.exchange === 'bingx_perp' || this.exchange === 'bingx_spot';
 	}
 
 	public onTicker(cb: (ticker: TickerUpdate) => void) {
@@ -66,7 +74,8 @@ export class LiveMarketWebSocket {
 		this.cleanup();
 		this.setStatus('CONNECTING');
 
-		if (this.useSseFallback) {
+		// BingX streams are gzip-compressed binary frames, so always relay through /api/market/stream.
+		if (this.useSseFallback || this.isBingx) {
 			this.connectSseRelay();
 			return;
 		}
@@ -80,7 +89,7 @@ export class LiveMarketWebSocket {
 			this.ws.onopen = () => {
 				this.wsOpenedOnce = true;
 				this.setStatus('CONNECTED');
-				if (this.exchange === 'bybit_perp') {
+				if (this.isBybit) {
 					this.subscribeBybitTopics();
 					this.startBybitHeartbeat();
 				}
@@ -91,7 +100,6 @@ export class LiveMarketWebSocket {
 			};
 
 			this.ws.onerror = () => {
-				// Fall back to server SSE relay if direct browser WebSocket is blocked.
 				if (!this.wsOpenedOnce) {
 					this.useSseFallback = true;
 					this.connectSseRelay();
@@ -157,8 +165,10 @@ export class LiveMarketWebSocket {
 	private handleRawPayload(raw: string) {
 		try {
 			const msg = JSON.parse(raw);
-			if (this.exchange === 'bybit_perp') {
+			if (this.isBybit) {
 				this.handleBybitMessage(msg);
+			} else if (this.isBingx) {
+				this.handleBingxMessage(msg);
 			} else {
 				this.handleBinanceMessage(msg);
 			}
@@ -168,14 +178,13 @@ export class LiveMarketWebSocket {
 	}
 
 	private buildWsUrl(): string {
-		if (this.exchange === 'bybit_perp') {
-			return 'wss://stream.bybit.com/v5/public/linear';
-		}
+		if (this.exchange === 'bybit_perp') return 'wss://stream.bybit.com/v5/public/linear';
+		if (this.exchange === 'bybit_spot') return 'wss://stream.bybit.com/v5/public/spot';
 		const lower = this.symbol.toLowerCase();
 		const interval = mapTimeframeToBinance(this.timeframe);
 		const baseUrl =
 			this.exchange === 'binance_spot'
-				? 'wss://stream.binance.com:9443/stream'
+				? 'wss://data-stream.binance.vision/stream'
 				: 'wss://fstream.binance.com/market/stream';
 		return `${baseUrl}?streams=${lower}@ticker/${lower}@kline_${interval}`;
 	}
@@ -216,6 +225,56 @@ export class LiveMarketWebSocket {
 				quoteVolume: parseFloat(String(k.q || '0')),
 				latencyMs
 			});
+		}
+	}
+
+	private handleBingxMessage(msg: {
+		dataType?: string;
+		ts?: number;
+		data?: Record<string, unknown> | Record<string, unknown>[];
+	}) {
+		const dt = msg.dataType || '';
+		const data = Array.isArray(msg.data) ? msg.data[0] : msg.data;
+		if (!data) return;
+
+		const latencyMs =
+			typeof msg.ts === 'number' ? Math.min(9999, Math.max(1, Date.now() - msg.ts)) : undefined;
+
+		if (dt.includes('@ticker')) {
+			const price = parseFloat(String(data.c ?? data.lastPrice ?? '0'));
+			if (price > 0) {
+				const pctRaw = String(data.P ?? data.priceChangePercent ?? '0').replace('%', '');
+				this.onTickerCallback?.({
+					symbol: this.symbol,
+					price,
+					priceChangePercent: parseFloat(pctRaw) || 0,
+					highPrice: parseFloat(String(data.h ?? data.highPrice ?? '0')),
+					lowPrice: parseFloat(String(data.l ?? data.lowPrice ?? '0')),
+					volume: parseFloat(String(data.v ?? data.volume ?? '0')),
+					latencyMs
+				});
+			}
+			return;
+		}
+
+		if (dt.includes('@kline_')) {
+			const k = (data.K && typeof data.K === 'object' ? data.K : data) as Record<string, unknown>;
+			const close = parseFloat(String(k.c ?? '0'));
+			const ts = Number(k.t ?? k.T ?? 0);
+			if (close > 0 && ts > 0) {
+				this.onCandleCallback?.({
+					symbol: this.symbol,
+					timeframe: this.timeframe,
+					timestamp: ts,
+					open: parseFloat(String(k.o ?? close)),
+					high: parseFloat(String(k.h ?? close)),
+					low: parseFloat(String(k.l ?? close)),
+					close,
+					volume: parseFloat(String(k.v ?? '0')),
+					quoteVolume: parseFloat(String(k.q ?? '0')),
+					latencyMs
+				});
+			}
 		}
 	}
 
@@ -302,7 +361,6 @@ export class LiveMarketWebSocket {
 
 	private startBybitHeartbeat() {
 		if (this.pingTimer) clearInterval(this.pingTimer);
-		// Bybit drops idle connections without a ping every 20 seconds.
 		this.pingTimer = setInterval(() => {
 			if (this.ws && this.ws.readyState === WebSocket.OPEN) {
 				this.ws.send(JSON.stringify({ op: 'ping' }));
@@ -314,12 +372,7 @@ export class LiveMarketWebSocket {
 		if (this.timeframe === tf) return;
 		this.timeframe = tf;
 
-		if (
-			!this.useSseFallback &&
-			this.exchange === 'bybit_perp' &&
-			this.ws &&
-			this.ws.readyState === WebSocket.OPEN
-		) {
+		if (!this.useSseFallback && this.isBybit && this.ws && this.ws.readyState === WebSocket.OPEN) {
 			this.subscribeBybitTopics();
 		} else {
 			this.connect();

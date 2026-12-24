@@ -1,11 +1,15 @@
 import { and, desc, eq, like } from 'drizzle-orm';
 import type { BybitOiPoint } from '../analysis/oi';
 import {
+	DEFAULT_EXCHANGE,
+	VALID_EXCHANGES,
 	isValidSymbol,
 	mapTimeframeToBinance,
 	mapTimeframeToBinanceOi,
+	mapTimeframeToBingx,
 	mapTimeframeToBybit,
 	mapTimeframeToBybitOi,
+	toBingxSymbol,
 	type Candle,
 	type DerivativesData,
 	type ExchangeId,
@@ -15,9 +19,10 @@ import {
 import { getDb } from './db';
 import { candles as candlesTable } from './db/schema';
 
-const BINANCE_SPOT_BASE = 'https://api.binance.com';
+const BINANCE_SPOT_BASES = ['https://api.binance.com', 'https://data-api.binance.vision'];
 const BINANCE_FAPI_BASE = 'https://fapi.binance.com';
 const BYBIT_API_BASE = 'https://api.bybit.com';
+const BINGX_API_BASE = 'https://open-api.bingx.com';
 
 function assertSymbol(symbol: string): string {
 	const normalized = symbol.toUpperCase();
@@ -25,6 +30,10 @@ function assertSymbol(symbol: string): string {
 		throw new Error(`Invalid symbol: ${symbol}`);
 	}
 	return normalized;
+}
+
+export function getFallbackExchanges(primary: ExchangeId): ExchangeId[] {
+	return [primary, ...VALID_EXCHANGES.filter((ex) => ex !== primary)];
 }
 
 type BinanceKlineRow = [
@@ -39,6 +48,24 @@ type BinanceKlineRow = [
 	...unknown[]
 ];
 
+async function fetchJsonWithTimeout(url: string, timeoutMs = 6000) {
+	const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+	if (!res.ok) throw new Error(`API error ${res.status}: ${res.statusText}`);
+	return res.json();
+}
+
+async function fetchBinanceSpotJson(pathWithQuery: string) {
+	let lastErr: unknown = null;
+	for (const base of BINANCE_SPOT_BASES) {
+		try {
+			return await fetchJsonWithTimeout(`${base}${pathWithQuery}`);
+		} catch (err) {
+			lastErr = err;
+		}
+	}
+	throw lastErr ?? new Error('Binance Spot API unreachable');
+}
+
 async function fetchRemoteKlines(
 	symbol: string,
 	timeframe: Timeframe,
@@ -46,14 +73,12 @@ async function fetchRemoteKlines(
 	exchange: ExchangeId,
 	endTime?: number
 ): Promise<Candle[]> {
-	if (exchange === 'bybit_perp') {
+	if (exchange === 'bybit_perp' || exchange === 'bybit_spot') {
+		const category = exchange === 'bybit_spot' ? 'spot' : 'linear';
 		const interval = mapTimeframeToBybit(timeframe);
 		const endParam = endTime ? `&end=${endTime - 1}` : '';
-		const url = `${BYBIT_API_BASE}/v5/market/kline?category=linear&symbol=${symbol}&interval=${interval}&limit=${limit}${endParam}`;
-		const res = await fetch(url);
-		if (!res.ok) throw new Error(`Bybit API error ${res.status}: ${res.statusText}`);
-
-		const data = await res.json();
+		const url = `${BYBIT_API_BASE}/v5/market/kline?category=${category}&symbol=${symbol}&interval=${interval}&limit=${limit}${endParam}`;
+		const data = await fetchJsonWithTimeout(url);
 		if (data.retCode !== 0) throw new Error(`Bybit error: ${data.retMsg}`);
 
 		const rawList: string[][] = data.result?.list || [];
@@ -72,16 +97,75 @@ async function fetchRemoteKlines(
 			.reverse();
 	}
 
-	const base = exchange === 'binance_spot' ? BINANCE_SPOT_BASE : BINANCE_FAPI_BASE;
-	const path = exchange === 'binance_spot' ? '/api/v3/klines' : '/fapi/v1/klines';
+	if (exchange === 'bingx_spot') {
+		const interval = mapTimeframeToBingx(timeframe);
+		const bxSym = toBingxSymbol(symbol);
+		const endParam = endTime ? `&endTime=${endTime - 1}` : '';
+		const url = `${BINGX_API_BASE}/openApi/spot/v1/market/kline?symbol=${bxSym}&interval=${interval}&limit=${Math.min(limit, 500)}${endParam}`;
+		const data = await fetchJsonWithTimeout(url);
+		if (data.code !== 0 || !Array.isArray(data.data)) {
+			throw new Error(`BingX Spot error: ${data.msg || data.code}`);
+		}
+		return (data.data as (number | string)[][])
+			.map((k) => ({
+				symbol,
+				timeframe,
+				timestamp: Number(k[0]),
+				open: parseFloat(String(k[1])),
+				high: parseFloat(String(k[2])),
+				low: parseFloat(String(k[3])),
+				close: parseFloat(String(k[4])),
+				volume: parseFloat(String(k[5])),
+				quoteVolume: parseFloat(String(k[7] ?? 0))
+			}))
+			.sort((a, b) => a.timestamp - b.timestamp);
+	}
+
+	if (exchange === 'bingx_perp') {
+		const interval = mapTimeframeToBingx(timeframe);
+		const bxSym = toBingxSymbol(symbol);
+		const endParam = endTime ? `&endTime=${endTime - 1}` : '';
+		const url = `${BINGX_API_BASE}/openApi/swap/v3/quote/klines?symbol=${bxSym}&interval=${interval}&limit=${Math.min(limit, 500)}${endParam}`;
+		const data = await fetchJsonWithTimeout(url);
+		if (data.code !== 0 || !Array.isArray(data.data)) {
+			throw new Error(`BingX Perp error: ${data.msg || data.code}`);
+		}
+		return (
+			data.data as {
+				open: string;
+				high: string;
+				low: string;
+				close: string;
+				volume: string;
+				time: number;
+			}[]
+		)
+			.map((k) => ({
+				symbol,
+				timeframe,
+				timestamp: Number(k.time),
+				open: parseFloat(k.open),
+				high: parseFloat(k.high),
+				low: parseFloat(k.low),
+				close: parseFloat(k.close),
+				volume: parseFloat(k.volume),
+				quoteVolume: 0
+			}))
+			.sort((a, b) => a.timestamp - b.timestamp);
+	}
+
 	const interval = mapTimeframeToBinance(timeframe);
 	const endParam = endTime ? `&endTime=${endTime - 1}` : '';
-	const url = `${base}${path}?symbol=${symbol}&interval=${interval}&limit=${limit}${endParam}`;
 
-	const res = await fetch(url);
-	if (!res.ok) throw new Error(`Binance API error ${res.status}: ${res.statusText}`);
+	const rawList =
+		exchange === 'binance_spot'
+			? ((await fetchBinanceSpotJson(
+					`/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=${limit}${endParam}`
+				)) as BinanceKlineRow[])
+			: ((await fetchJsonWithTimeout(
+					`${BINANCE_FAPI_BASE}/fapi/v1/klines?symbol=${symbol}&interval=${interval}&limit=${limit}${endParam}`
+				)) as BinanceKlineRow[]);
 
-	const rawList = (await res.json()) as BinanceKlineRow[];
 	if (!Array.isArray(rawList)) {
 		throw new Error('Unexpected Binance klines response');
 	}
@@ -100,13 +184,32 @@ async function fetchRemoteKlines(
 }
 
 /**
+ * Resolve the first reachable exchange for a symbol, falling back cleanly when primary is blocked.
+ */
+export async function resolveWorkingExchange(
+	symbol: string,
+	timeframe: Timeframe,
+	preferred: ExchangeId = DEFAULT_EXCHANGE
+): Promise<ExchangeId> {
+	for (const ex of getFallbackExchanges(preferred)) {
+		try {
+			const probe = await fetchRemoteKlines(assertSymbol(symbol), timeframe, 2, ex);
+			if (probe.length > 0) return ex;
+		} catch {
+			// Try next exchange in priority order.
+		}
+	}
+	return preferred;
+}
+
+/**
  * Fetch klines from the selected exchange and cache them in SQLite per exchange.
  */
 export async function fetchAndCacheKlines(
 	symbol: string = 'BTCUSDT',
 	timeframe: Timeframe = '1h',
 	limit: number = 500,
-	exchange: ExchangeId = 'binance_perp',
+	exchange: ExchangeId = DEFAULT_EXCHANGE,
 	endTime?: number
 ): Promise<Candle[]> {
 	const safeSymbol = assertSymbol(symbol);
@@ -195,18 +298,16 @@ export async function fetchAndCacheKlines(
 
 export async function fetchDerivatives(
 	symbol: string = 'BTCUSDT',
-	exchange: ExchangeId = 'binance_perp'
+	exchange: ExchangeId = DEFAULT_EXCHANGE
 ): Promise<DerivativesData | null> {
 	try {
 		const safeSymbol = assertSymbol(symbol);
 
-		if (exchange === 'bybit_perp') {
-			const res = await fetch(
-				`${BYBIT_API_BASE}/v5/market/tickers?category=linear&symbol=${safeSymbol}`
+		if (exchange === 'bybit_perp' || exchange === 'bybit_spot') {
+			const category = exchange === 'bybit_spot' ? 'spot' : 'linear';
+			const json = await fetchJsonWithTimeout(
+				`${BYBIT_API_BASE}/v5/market/tickers?category=${category}&symbol=${safeSymbol}`
 			);
-			if (!res.ok) throw new Error(`Bybit tickers error ${res.status}`);
-
-			const json = await res.json();
 			if (json.retCode !== 0 || !json.result?.list?.length) {
 				throw new Error(`Bybit ticker error: ${json.retMsg}`);
 			}
@@ -216,10 +317,11 @@ export async function fetchDerivatives(
 			const prevPrice24h = parseFloat(item.prevPrice24h || item.lastPrice || '0');
 			return {
 				symbol: safeSymbol,
-				openInterest: parseFloat(item.openInterest || '0'),
-				openInterestValue: parseFloat(item.openInterestValue || '0'),
-				fundingRate: parseFloat(item.fundingRate || '0'),
-				nextFundingTime: parseInt(item.nextFundingTime || '0', 10),
+				openInterest: exchange === 'bybit_spot' ? 0 : parseFloat(item.openInterest || '0'),
+				openInterestValue:
+					exchange === 'bybit_spot' ? 0 : parseFloat(item.openInterestValue || '0'),
+				fundingRate: exchange === 'bybit_spot' ? 0 : parseFloat(item.fundingRate || '0'),
+				nextFundingTime: exchange === 'bybit_spot' ? 0 : parseInt(item.nextFundingTime || '0', 10),
 				markPrice: parseFloat(item.markPrice || item.lastPrice || '0'),
 				indexPrice: parseFloat(item.indexPrice || item.lastPrice || '0'),
 				priceChange24h: lastPrice - prevPrice24h,
@@ -230,10 +332,58 @@ export async function fetchDerivatives(
 			};
 		}
 
+		if (exchange === 'bingx_spot') {
+			const bxSym = toBingxSymbol(safeSymbol);
+			const json = await fetchJsonWithTimeout(
+				`${BINGX_API_BASE}/openApi/spot/v1/ticker/24hr?symbol=${bxSym}`
+			);
+			const item = Array.isArray(json.data) ? json.data[0] : json.data;
+			if (!item) throw new Error('BingX Spot ticker missing');
+			const lastPrice = parseFloat(item.lastPrice || '0');
+			const openPrice = parseFloat(item.openPrice || item.lastPrice || '0');
+			const pctRaw = String(item.priceChangePercent || '0').replace('%', '');
+			return {
+				symbol: safeSymbol,
+				openInterest: 0,
+				openInterestValue: 0,
+				fundingRate: 0,
+				nextFundingTime: 0,
+				markPrice: lastPrice,
+				indexPrice: lastPrice,
+				priceChange24h: lastPrice - openPrice,
+				priceChangePercent24h: parseFloat(pctRaw) || 0,
+				high24h: parseFloat(item.highPrice || '0'),
+				low24h: parseFloat(item.lowPrice || '0'),
+				volume24h: parseFloat(item.volume || '0')
+			};
+		}
+
+		if (exchange === 'bingx_perp') {
+			const bxSym = toBingxSymbol(safeSymbol);
+			const json = await fetchJsonWithTimeout(
+				`${BINGX_API_BASE}/openApi/swap/v2/quote/ticker?symbol=${bxSym}`
+			);
+			const item = json.data;
+			if (!item) throw new Error('BingX Perp ticker missing');
+			const lastPrice = parseFloat(item.lastPrice || '0');
+			return {
+				symbol: safeSymbol,
+				openInterest: 0,
+				openInterestValue: 0,
+				fundingRate: 0,
+				nextFundingTime: 0,
+				markPrice: lastPrice,
+				indexPrice: lastPrice,
+				priceChange24h: parseFloat(item.priceChange || '0'),
+				priceChangePercent24h: parseFloat(item.priceChangePercent || '0'),
+				high24h: parseFloat(item.highPrice || '0'),
+				low24h: parseFloat(item.lowPrice || '0'),
+				volume24h: parseFloat(item.volume || '0')
+			};
+		}
+
 		if (exchange === 'binance_spot') {
-			const res = await fetch(`${BINANCE_SPOT_BASE}/api/v3/ticker/24hr?symbol=${safeSymbol}`);
-			if (!res.ok) throw new Error(`Binance Spot ticker error ${res.status}`);
-			const t = await res.json();
+			const t = await fetchBinanceSpotJson(`/api/v3/ticker/24hr?symbol=${safeSymbol}`);
 			const lastPrice = parseFloat(t.lastPrice || '0');
 			return {
 				symbol: safeSymbol,
@@ -252,9 +402,15 @@ export async function fetchDerivatives(
 		}
 
 		const [tickerRes, premiumRes, oiRes] = await Promise.all([
-			fetch(`${BINANCE_FAPI_BASE}/fapi/v1/ticker/24hr?symbol=${safeSymbol}`),
-			fetch(`${BINANCE_FAPI_BASE}/fapi/v1/premiumIndex?symbol=${safeSymbol}`),
-			fetch(`${BINANCE_FAPI_BASE}/fapi/v1/openInterest?symbol=${safeSymbol}`)
+			fetch(`${BINANCE_FAPI_BASE}/fapi/v1/ticker/24hr?symbol=${safeSymbol}`, {
+				signal: AbortSignal.timeout(5000)
+			}),
+			fetch(`${BINANCE_FAPI_BASE}/fapi/v1/premiumIndex?symbol=${safeSymbol}`, {
+				signal: AbortSignal.timeout(5000)
+			}),
+			fetch(`${BINANCE_FAPI_BASE}/fapi/v1/openInterest?symbol=${safeSymbol}`, {
+				signal: AbortSignal.timeout(5000)
+			})
 		]);
 
 		if (!tickerRes.ok) throw new Error(`Binance Perp ticker error ${tickerRes.status}`);
@@ -290,19 +446,20 @@ export async function fetchOpenInterestHistory(
 	symbol: string = 'BTCUSDT',
 	timeframe: Timeframe = '1h',
 	limit: number = 30,
-	exchange: ExchangeId = 'binance_perp'
+	exchange: ExchangeId = DEFAULT_EXCHANGE
 ): Promise<BybitOiPoint[]> {
 	try {
-		if (exchange === 'binance_spot') return [];
+		if (exchange === 'binance_spot' || exchange === 'bybit_spot' || exchange === 'bingx_spot') {
+			return [];
+		}
+		if (exchange === 'bingx_perp') return [];
 		const safeSymbol = assertSymbol(symbol);
 
 		if (exchange === 'bybit_perp') {
 			const interval = mapTimeframeToBybitOi(timeframe);
-			const url = `${BYBIT_API_BASE}/v5/market/open-interest?category=linear&symbol=${safeSymbol}&intervalTime=${interval}&limit=${limit}`;
-			const res = await fetch(url);
-			if (!res.ok) throw new Error(`Bybit OI API error: ${res.status}`);
-
-			const data = await res.json();
+			const data = await fetchJsonWithTimeout(
+				`${BYBIT_API_BASE}/v5/market/open-interest?category=linear&symbol=${safeSymbol}&intervalTime=${interval}&limit=${limit}`
+			);
 			if (data.retCode !== 0 || !data.result?.list) return [];
 
 			const rawList: { openInterest: string; timestamp: string }[] = data.result.list;
@@ -313,11 +470,9 @@ export async function fetchOpenInterestHistory(
 		}
 
 		const period = mapTimeframeToBinanceOi(timeframe);
-		const url = `${BINANCE_FAPI_BASE}/futures/data/openInterestHist?symbol=${safeSymbol}&period=${period}&limit=${limit}`;
-		const res = await fetch(url);
-		if (!res.ok) throw new Error(`Binance OI API error: ${res.status}`);
-
-		const rawList = (await res.json()) as { sumOpenInterest: string; timestamp: number }[];
+		const rawList = (await fetchJsonWithTimeout(
+			`${BINANCE_FAPI_BASE}/futures/data/openInterestHist?symbol=${safeSymbol}&period=${period}&limit=${limit}`
+		)) as { sumOpenInterest: string; timestamp: number }[];
 		if (!Array.isArray(rawList)) return [];
 
 		// Reverse Binance oldest-first array so index 0 is latest, matching calculateDeltaOi.

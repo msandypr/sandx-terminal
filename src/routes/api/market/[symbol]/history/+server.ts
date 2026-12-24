@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { fetchAndCacheKlines } from '$lib/server/exchange';
-import { isValidSymbol, parseExchange, parseTimeframe } from '$lib/types/market';
+import { DEFAULT_EXCHANGE, isValidSymbol, parseExchange, parseTimeframe } from '$lib/types/market';
 
 export const GET: RequestHandler = async ({ params, url }) => {
 	const symbol = (params.symbol || 'BTCUSDT').toUpperCase();
@@ -14,7 +14,7 @@ export const GET: RequestHandler = async ({ params, url }) => {
 		return json({ success: false, error: 'Invalid timeframe parameter' }, { status: 400 });
 	}
 
-	const exchange = parseExchange(url.searchParams.get('exchange'), 'binance_perp');
+	const exchange = parseExchange(url.searchParams.get('exchange'), DEFAULT_EXCHANGE);
 	if (!exchange) {
 		return json({ success: false, error: 'Invalid exchange parameter' }, { status: 400 });
 	}

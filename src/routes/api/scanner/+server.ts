@@ -1,10 +1,15 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { fetchAndCacheKlines } from '$lib/server/exchange';
+import { fetchAndCacheKlines, getFallbackExchanges } from '$lib/server/exchange';
 import { generateSignal } from '$lib/signal/generator';
 import { computeIndicators } from '$lib/indicators';
 import { detectMarketRegime } from '$lib/analysis/regime';
-import { parseExchange, parseTimeframe, type ExchangeId } from '$lib/types/market';
+import {
+	DEFAULT_EXCHANGE,
+	parseExchange,
+	parseTimeframe,
+	type ExchangeId
+} from '$lib/types/market';
 
 type NormalizedTicker = {
 	symbol: string;
@@ -64,8 +69,11 @@ async function fetchSortedTickers(
 	exchange: ExchangeId,
 	limit: number
 ): Promise<NormalizedTicker[]> {
-	if (exchange === 'bybit_perp') {
-		const res = await fetch('https://api.bybit.com/v5/market/tickers?category=linear');
+	if (exchange === 'bybit_perp' || exchange === 'bybit_spot') {
+		const category = exchange === 'bybit_spot' ? 'spot' : 'linear';
+		const res = await fetch(`https://api.bybit.com/v5/market/tickers?category=${category}`, {
+			signal: AbortSignal.timeout(6000)
+		});
 		if (!res.ok) throw new Error(`Bybit tickers error ${res.status}`);
 		const json = await res.json();
 		if (json.retCode !== 0 || !Array.isArray(json.result?.list)) {
@@ -82,9 +90,9 @@ async function fetchSortedTickers(
 					priceChangePercent24h: parseFloat(t.price24hPcnt || '0') * 100,
 					turnover24h: parseFloat(t.turnover24h || '0'),
 					volume24h: parseFloat(t.volume24h || '0'),
-					openInterest: parseFloat(t.openInterest || '0'),
-					openInterestValue: parseFloat(t.openInterestValue || '0'),
-					fundingRate: parseFloat(t.fundingRate || '0'),
+					openInterest: exchange === 'bybit_spot' ? 0 : parseFloat(t.openInterest || '0'),
+					openInterestValue: exchange === 'bybit_spot' ? 0 : parseFloat(t.openInterestValue || '0'),
+					fundingRate: exchange === 'bybit_spot' ? 0 : parseFloat(t.fundingRate || '0'),
 					high24h: parseFloat(t.highPrice24h || '0'),
 					low24h: parseFloat(t.lowPrice24h || '0')
 				};
@@ -93,13 +101,66 @@ async function fetchSortedTickers(
 			.slice(0, limit);
 	}
 
-	const url =
-		exchange === 'binance_spot'
-			? 'https://api.binance.com/api/v3/ticker/24hr'
-			: 'https://fapi.binance.com/fapi/v1/ticker/24hr';
-	const res = await fetch(url);
-	if (!res.ok) throw new Error(`Binance tickers error ${res.status}`);
-	const list = (await res.json()) as Record<string, string | undefined>[];
+	if (exchange === 'bingx_spot' || exchange === 'bingx_perp') {
+		const url =
+			exchange === 'bingx_spot'
+				? 'https://open-api.bingx.com/openApi/spot/v1/ticker/24hr'
+				: 'https://open-api.bingx.com/openApi/swap/v2/quote/ticker';
+		const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+		if (!res.ok) throw new Error(`BingX tickers error ${res.status}`);
+		const json = await res.json();
+		const list = (json.data || []) as Record<string, string | number | undefined>[];
+		if (!Array.isArray(list)) return [];
+		return list
+			.filter(
+				(t) =>
+					t.symbol &&
+					String(t.symbol).endsWith('-USDT') &&
+					parseFloat(String(t.lastPrice || '0')) > 0
+			)
+			.map((t) => {
+				const symbol = String(t.symbol).replace('-', '');
+				const pctRaw = String(t.priceChangePercent || '0').replace('%', '');
+				return {
+					symbol,
+					baseCoin: symbol.replace('USDT', ''),
+					lastPrice: parseFloat(String(t.lastPrice || '0')),
+					priceChangePercent24h: parseFloat(pctRaw) || 0,
+					turnover24h: parseFloat(String(t.quoteVolume ?? t.volume ?? '0')),
+					volume24h: parseFloat(String(t.volume || '0')),
+					openInterest: 0,
+					openInterestValue: 0,
+					fundingRate: 0,
+					high24h: parseFloat(String(t.highPrice || '0')),
+					low24h: parseFloat(String(t.lowPrice || '0'))
+				};
+			})
+			.sort((a, b) => b.turnover24h - a.turnover24h)
+			.slice(0, limit);
+	}
+
+	let list: Record<string, string | undefined>[];
+	if (exchange === 'binance_spot') {
+		try {
+			const res = await fetch('https://api.binance.com/api/v3/ticker/24hr', {
+				signal: AbortSignal.timeout(6000)
+			});
+			if (!res.ok) throw new Error(`Binance Spot error ${res.status}`);
+			list = (await res.json()) as Record<string, string | undefined>[];
+		} catch {
+			const res = await fetch('https://data-api.binance.vision/api/v3/ticker/24hr', {
+				signal: AbortSignal.timeout(6000)
+			});
+			if (!res.ok) throw new Error(`Binance Vision error ${res.status}`);
+			list = (await res.json()) as Record<string, string | undefined>[];
+		}
+	} else {
+		const res = await fetch('https://fapi.binance.com/fapi/v1/ticker/24hr', {
+			signal: AbortSignal.timeout(6000)
+		});
+		if (!res.ok) throw new Error(`Binance Perp tickers error ${res.status}`);
+		list = (await res.json()) as Record<string, string | undefined>[];
+	}
 	if (!Array.isArray(list)) return [];
 
 	return list
@@ -130,8 +191,8 @@ export const GET: RequestHandler = async ({ url }) => {
 		return json({ success: false, error: 'Invalid timeframe parameter' }, { status: 400 });
 	}
 
-	const exchange = parseExchange(url.searchParams.get('exchange'), 'binance_perp');
-	if (!exchange) {
+	const requestedExchange = parseExchange(url.searchParams.get('exchange'), DEFAULT_EXCHANGE);
+	if (!requestedExchange) {
 		return json({ success: false, error: 'Invalid exchange parameter' }, { status: 400 });
 	}
 
@@ -139,20 +200,42 @@ export const GET: RequestHandler = async ({ url }) => {
 	const limit = Math.min(Math.max(Number.isNaN(rawLimit) ? 30 : rawLimit, 10), 50);
 	const now = Date.now();
 
-	const cacheKey = `${exchange}_${requestedTf}_${limit}`;
-	if (scannerCache[cacheKey] && now - scannerCache[cacheKey].timestamp < CACHE_TTL_MS) {
-		return json({
-			success: true,
-			cached: true,
-			exchange,
-			timeframe: requestedTf,
-			updatedAt: scannerCache[cacheKey].timestamp,
-			...scannerCache[cacheKey].data
-		});
+	let exchange: ExchangeId = requestedExchange;
+	let sortedTickers: NormalizedTicker[] = [];
+	let lastErr: unknown = null;
+
+	for (const candidate of getFallbackExchanges(requestedExchange)) {
+		const cKey = `${candidate}_${requestedTf}_${limit}`;
+		if (scannerCache[cKey] && now - scannerCache[cKey].timestamp < CACHE_TTL_MS) {
+			return json({
+				success: true,
+				cached: true,
+				exchange: candidate,
+				fallbackFrom: candidate !== requestedExchange ? requestedExchange : null,
+				timeframe: requestedTf,
+				updatedAt: scannerCache[cKey].timestamp,
+				...scannerCache[cKey].data
+			});
+		}
+		try {
+			sortedTickers = await fetchSortedTickers(candidate, limit);
+			if (sortedTickers.length > 0) {
+				exchange = candidate;
+				break;
+			}
+		} catch (err) {
+			lastErr = err;
+		}
 	}
 
+	if (sortedTickers.length === 0) {
+		const message = lastErr instanceof Error ? lastErr.message : 'Failed to scan markets';
+		return json({ success: false, error: message }, { status: 500 });
+	}
+
+	const cacheKey = `${exchange}_${requestedTf}_${limit}`;
+
 	try {
-		const sortedTickers = await fetchSortedTickers(exchange, limit);
 		const BATCH_SIZE = 6;
 		const results: ScannerPayload['coins'] = [];
 
@@ -256,6 +339,7 @@ export const GET: RequestHandler = async ({ url }) => {
 			success: true,
 			cached: false,
 			exchange,
+			fallbackFrom: exchange !== requestedExchange ? requestedExchange : null,
 			timeframe: requestedTf,
 			updatedAt: now,
 			...payload

@@ -6,7 +6,7 @@
 
 	onMount(() => {
 		if (!isGoldSymbol(marketStore.symbol)) {
-			marketStore.setSymbol('XAUUSDT', marketStore.timeframe, 'binance_perp');
+			marketStore.setSymbol('PAXGUSDT', marketStore.timeframe, 'binance_spot');
 		}
 	});
 </script>

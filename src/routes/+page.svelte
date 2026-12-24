@@ -33,8 +33,10 @@
 		{ symbol: 'BTCUSDT', label: 'Bitcoin' },
 		{ symbol: 'ETHUSDT', label: 'Ethereum' },
 		{ symbol: 'SOLUSDT', label: 'Solana' },
-		{ symbol: 'XAUUSDT', label: 'Gold (XAU)' }
+		{ symbol: 'PAXGUSDT', label: 'Gold (PAXG)' }
 	];
+
+	let activeExchangeLabel = $state('Binance · Spot');
 
 	let tickers = $state<TickerCard[]>([]);
 	let loadingTickers = $state(false);
@@ -70,13 +72,16 @@
 		loadingTickers = true;
 		tickerError = null;
 		try {
-			const res = await fetch('/api/market/symbols?exchange=binance_perp', {
+			const res = await fetch('/api/market/symbols?exchange=binance_spot', {
 				signal: controller.signal
 			});
 			const data = await res.json();
 			if (controller.signal.aborted) return;
 			if (!data.success || !Array.isArray(data.symbols)) {
 				throw new Error(data.error || 'Gagal memuat harga pasar');
+			}
+			if (data.exchange && data.exchange in EXCHANGE_META) {
+				activeExchangeLabel = EXCHANGE_META[data.exchange as keyof typeof EXCHANGE_META].label;
 			}
 			const list: TickerCard[] = [];
 			for (const f of FEATURED_SYMBOLS) {
@@ -98,7 +103,11 @@
 
 	function openSymbol(sym: string) {
 		if (isGoldSymbol(sym)) {
-			marketStore.setSymbol(sym, marketStore.timeframe, 'binance_perp');
+			marketStore.setSymbol(
+				sym,
+				marketStore.timeframe,
+				sym === 'XAUUSDT' ? 'binance_perp' : 'binance_spot'
+			);
 			goto(resolve('/gold'));
 		} else {
 			marketStore.setSymbol(sym);
@@ -240,7 +249,7 @@
 
 						<div class="flex items-center justify-between text-[11px] text-[#8e8e93] tabular-nums">
 							<span>Vol 24j {formatCompactUsd(item.turnover24h)}</span>
-							<span>Binance Perp</span>
+							<span>{activeExchangeLabel}</span>
 						</div>
 					</button>
 				{/each}

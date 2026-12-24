@@ -1,10 +1,11 @@
-import type {
-	Candle,
-	DerivativesData,
-	ExchangeId,
-	KeyPriceLevels,
-	Timeframe,
-	TimeframeAnalysis
+import {
+	DEFAULT_EXCHANGE,
+	type Candle,
+	type DerivativesData,
+	type ExchangeId,
+	type KeyPriceLevels,
+	type Timeframe,
+	type TimeframeAnalysis
 } from '../types/market';
 import type { Signal } from '../types/signal';
 import { computeIndicators, type ComputedIndicators } from '../indicators';
@@ -17,7 +18,8 @@ import {
 } from '../api/live-ws';
 
 class MarketState {
-	exchange = $state<ExchangeId>('binance_perp');
+	exchange = $state<ExchangeId>(DEFAULT_EXCHANGE);
+	fallbackFrom = $state<ExchangeId | null>(null);
 	symbol = $state<string>('BTCUSDT');
 	timeframe = $state<Timeframe>('1h');
 	lastCryptoSymbol = $state<string>('BTCUSDT');
@@ -105,6 +107,13 @@ class MarketState {
 				throw new Error(data.error || 'Failed to fetch market data');
 			}
 
+			const resolvedExchange = (data.exchange as ExchangeId | undefined) ?? this.exchange;
+			this.fallbackFrom = (data.fallbackFrom as ExchangeId | null | undefined) ?? null;
+			const switchedByFallback = resolvedExchange !== this.exchange;
+			if (switchedByFallback) {
+				this.exchange = resolvedExchange;
+			}
+
 			this.candles = data.candles;
 			this.candlesRevision += 1;
 			this.hasMoreHistory = true;
@@ -122,6 +131,10 @@ class MarketState {
 
 			if (this.candles.length > 0) {
 				this.livePrice = this.candles[this.candles.length - 1].close;
+			}
+
+			if (switchedByFallback) {
+				this.startLiveStream();
 			}
 		} catch (err: unknown) {
 			if (err instanceof DOMException && err.name === 'AbortError') return;

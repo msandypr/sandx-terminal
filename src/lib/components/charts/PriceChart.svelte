@@ -1059,7 +1059,12 @@
 				{#each GOLD_SYMBOLS as gSym (gSym)}
 					<button
 						type="button"
-						onclick={() => marketStore.setSymbol(gSym, marketStore.timeframe, 'binance_perp')}
+						onclick={() =>
+							marketStore.setSymbol(
+								gSym,
+								marketStore.timeframe,
+								gSym === 'XAUUSDT' ? 'binance_perp' : 'binance_spot'
+							)}
 						class="rounded-[7px] px-2.5 py-1 text-[11px] font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-[#ffd60a] focus-visible:outline-none {marketStore.symbol ===
 						gSym
 							? 'bg-[#ffd60a] text-black'
@@ -1260,6 +1265,16 @@
 		</div>
 
 		<span class="flex items-center gap-1.5 text-[11px] font-medium tabular-nums">
+			{#if marketStore.fallbackFrom}
+				<span
+					class="rounded bg-[#ffd60a]/12 px-1.5 py-0.5 text-[10px] text-[#ffd60a]"
+					title="{EXCHANGE_META[marketStore.fallbackFrom]
+						.label} sedang tidak aktif, otomatis pindah ke {EXCHANGE_META[marketStore.exchange]
+						.label}"
+				>
+					Fallback: {EXCHANGE_META[marketStore.exchange].label}
+				</span>
+			{/if}
 			<span
 				class="inline-block h-1.5 w-1.5 rounded-full {marketStore.wsStatus === 'CONNECTED'
 					? 'bg-[#30d158]'

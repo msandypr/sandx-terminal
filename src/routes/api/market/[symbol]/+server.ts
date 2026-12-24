@@ -4,12 +4,14 @@ import {
 	fetchAndCacheKlines,
 	fetchDerivatives,
 	fetchKeyPriceLevels,
-	fetchOpenInterestHistory
+	fetchOpenInterestHistory,
+	resolveWorkingExchange
 } from '$lib/server/exchange';
 import { generateSignal } from '$lib/signal/generator';
 import { computeIndicators } from '$lib/indicators';
 import { detectMarketRegime } from '$lib/analysis/regime';
 import {
+	DEFAULT_EXCHANGE,
 	isValidSymbol,
 	MTF_TIMEFRAMES,
 	parseExchange,
@@ -29,12 +31,14 @@ export const GET: RequestHandler = async ({ params, url }) => {
 		return json({ success: false, error: 'Invalid timeframe parameter' }, { status: 400 });
 	}
 
-	const exchange = parseExchange(url.searchParams.get('exchange'), 'binance_perp');
-	if (!exchange) {
+	const requestedExchange = parseExchange(url.searchParams.get('exchange'), DEFAULT_EXCHANGE);
+	if (!requestedExchange) {
 		return json({ success: false, error: 'Invalid exchange parameter' }, { status: 400 });
 	}
 
 	try {
+		const exchange = await resolveWorkingExchange(symbol, requestedTf, requestedExchange);
+		const fallbackFrom = exchange !== requestedExchange ? requestedExchange : null;
 		const needsActiveFetch = !(MTF_TIMEFRAMES as readonly string[]).includes(requestedTf);
 
 		const [c15m, c1h, c4h, c1d, activeExtra, derivatives, oiHistory] = await Promise.all([
@@ -97,6 +101,7 @@ export const GET: RequestHandler = async ({ params, url }) => {
 		return json({
 			success: true,
 			exchange,
+			fallbackFrom,
 			symbol,
 			timeframe: requestedTf,
 			candles: activeCandles,
