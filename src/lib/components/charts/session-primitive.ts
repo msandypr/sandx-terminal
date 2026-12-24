@@ -4,12 +4,13 @@ import type {
 	IPrimitivePaneView,
 	ISeriesApi,
 	ISeriesPrimitive,
+	Logical,
 	PrimitivePaneViewZOrder,
 	SeriesAttachedParameter,
 	SeriesType,
 	Time
 } from 'lightweight-charts';
-import type { Candle } from '$lib/types/market';
+import { TIMEFRAME_SECONDS, type Candle, type Timeframe } from '$lib/types/market';
 
 type SessionBand = {
 	x1: number;
@@ -26,15 +27,15 @@ const SESSION_DEFS = [
 		openUtc: 0,
 		closeUtc: 9,
 		fill: 'rgba(100, 210, 255, 0.045)',
-		border: 'rgba(100, 210, 255, 0.28)',
+		border: 'rgba(100, 210, 255, 0.30)',
 		labelColor: '#64d2ff'
 	},
 	{
 		name: 'London',
 		openUtc: 7,
 		closeUtc: 16,
-		fill: 'rgba(255, 159, 10, 0.045)',
-		border: 'rgba(255, 159, 10, 0.28)',
+		fill: 'rgba(255, 159, 10, 0.05)',
+		border: 'rgba(255, 159, 10, 0.34)',
 		labelColor: '#ff9f0a'
 	},
 	{
@@ -42,7 +43,7 @@ const SESSION_DEFS = [
 		openUtc: 12,
 		closeUtc: 21,
 		fill: 'rgba(255, 55, 95, 0.045)',
-		border: 'rgba(255, 55, 95, 0.28)',
+		border: 'rgba(255, 55, 95, 0.30)',
 		labelColor: '#ff375f'
 	}
 ] as const;
@@ -61,12 +62,16 @@ class SessionPaneRenderer implements IPrimitivePaneRenderer {
 
 		target.useMediaCoordinateSpace(({ context, mediaSize }) => {
 			const h = mediaSize.height;
+			const wCanvas = mediaSize.width;
 			context.save();
-			context.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+			context.font =
+				'10px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif';
+
+			let lastLabelEndX = 44; // Keep clear of the bottom-left TradingView attribution mark.
 
 			for (const b of this.bands) {
 				const left = Math.max(0, b.x1);
-				const right = Math.min(mediaSize.width, b.x2);
+				const right = Math.min(wCanvas, b.x2);
 				const w = right - left;
 				if (w <= 1) continue;
 
@@ -76,7 +81,7 @@ class SessionPaneRenderer implements IPrimitivePaneRenderer {
 				context.strokeStyle = b.border;
 				context.lineWidth = 1;
 				context.setLineDash([3, 3]);
-				if (b.x1 >= 0 && b.x1 <= mediaSize.width) {
+				if (b.x1 >= 0 && b.x1 <= wCanvas) {
 					context.beginPath();
 					context.moveTo(b.x1, 0);
 					context.lineTo(b.x1, h);
@@ -84,9 +89,15 @@ class SessionPaneRenderer implements IPrimitivePaneRenderer {
 				}
 				context.setLineDash([]);
 
-				if (this.showLabels && w > 48 && b.x1 >= -10 && b.x1 < mediaSize.width - 40) {
-					context.fillStyle = b.labelColor;
-					context.fillText(`${b.label} buka`, Math.max(4, b.x1 + 4), h - 8);
+				if (this.showLabels && w > 40 && b.x1 >= -10 && b.x1 < wCanvas - 40) {
+					const text = `${b.label} buka`;
+					const tw = context.measureText(text).width;
+					const labelX = b.x1 + 5;
+					if (labelX >= lastLabelEndX && labelX + tw <= wCanvas - 4) {
+						context.fillStyle = b.labelColor;
+						context.fillText(text, labelX, h - 8);
+						lastLabelEndX = labelX + tw + 10;
+					}
 				}
 			}
 
@@ -112,6 +123,46 @@ class SessionPaneView implements IPrimitivePaneView {
 }
 
 /**
+ * Resolve any Unix-second timestamp (including between-bar and future hours) to an X coordinate.
+ */
+function resolveTimeToX(
+	sec: number,
+	timeScale: ReturnType<IChartApi['timeScale']>,
+	candleSecs: number[],
+	tfSec: number
+): number | null {
+	const direct = timeScale.timeToCoordinate(sec as Time);
+	if (direct !== null) return direct;
+
+	const n = candleSecs.length;
+	if (n === 0 || tfSec <= 0) return null;
+
+	const firstSec = candleSecs[0];
+	const lastSec = candleSecs[n - 1];
+
+	let logical: number;
+	if (sec <= firstSec) {
+		logical = (sec - firstSec) / tfSec;
+	} else if (sec >= lastSec) {
+		logical = n - 1 + (sec - lastSec) / tfSec;
+	} else {
+		let lo = 0;
+		let hi = n - 1;
+		while (lo + 1 < hi) {
+			const mid = (lo + hi) >> 1;
+			if (candleSecs[mid] <= sec) lo = mid;
+			else hi = mid;
+		}
+		const t0 = candleSecs[lo];
+		const t1 = candleSecs[hi];
+		const frac = t1 > t0 ? (sec - t0) / (t1 - t0) : 0;
+		logical = lo + frac;
+	}
+
+	return timeScale.logicalToCoordinate(logical as Logical);
+}
+
+/**
  * Draws Tokyo, London, and New York session background bands on intraday charts.
  */
 export class SessionShadingPrimitive implements ISeriesPrimitive<Time> {
@@ -120,7 +171,7 @@ export class SessionShadingPrimitive implements ISeriesPrimitive<Time> {
 	private requestUpdateFn: (() => void) | null = null;
 	private view = new SessionPaneView();
 	private enabled = true;
-	private candles: Candle[] = [];
+	private candleSecs: number[] = [];
 	private timeframe = '1h';
 
 	attached(param: SeriesAttachedParameter<Time>) {
@@ -136,7 +187,7 @@ export class SessionShadingPrimitive implements ISeriesPrimitive<Time> {
 	}
 
 	setData(candles: Candle[], timeframe: string, enabled: boolean) {
-		this.candles = candles;
+		this.candleSecs = candles.map((c) => Math.floor(c.timestamp / 1000));
 		this.timeframe = timeframe;
 		this.enabled = enabled;
 		this.updateAllViews();
@@ -144,7 +195,7 @@ export class SessionShadingPrimitive implements ISeriesPrimitive<Time> {
 	}
 
 	updateAllViews() {
-		if (!this.enabled || !this.chart || !this.series || this.candles.length < 2) {
+		if (!this.enabled || !this.chart || !this.series || this.candleSecs.length < 2) {
 			this.view.update([], false);
 			return;
 		}
@@ -170,35 +221,37 @@ export class SessionShadingPrimitive implements ISeriesPrimitive<Time> {
 			return;
 		}
 
-		// Limit rendered days to keep canvas drawing light when zoomed far out.
+		const tfSec = TIMEFRAME_SECONDS[this.timeframe as Timeframe] ?? 3600;
+		// Extend end day slightly so active sessions past the last bar still shade accurately.
+		const lastSec = this.candleSecs[this.candleSecs.length - 1];
+		const rangeEndSec = Math.max(toSec, lastSec + 86400);
+
 		const startDayMs = Math.floor((fromSec * 1000) / 86400000) * 86400000;
-		const endDayMs = Math.ceil((toSec * 1000) / 86400000) * 86400000;
+		const endDayMs = Math.ceil((rangeEndSec * 1000) / 86400000) * 86400000;
 		const dayCount = Math.round((endDayMs - startDayMs) / 86400000);
 		if (dayCount > 25) {
 			this.view.update([], false);
 			return;
 		}
 
+		const canvasWidth = this.chart.paneSize().width;
 		const bands: SessionBand[] = [];
 		for (let dayMs = startDayMs; dayMs <= endDayMs; dayMs += 86400000) {
 			const dayOfWeek = new Date(dayMs).getUTCDay();
 			if (dayOfWeek === 0 || dayOfWeek === 6) continue;
 
 			for (const def of SESSION_DEFS) {
-				const startSec = Math.floor((dayMs + def.openUtc * 3600000) / 1000) as Time;
-				const endSec = Math.floor((dayMs + def.closeUtc * 3600000) / 1000) as Time;
+				const startSec = Math.floor((dayMs + def.openUtc * 3600000) / 1000);
+				const endSec = Math.floor((dayMs + def.closeUtc * 3600000) / 1000);
 
-				const x1 = timeScale.timeToCoordinate(startSec);
-				const x2 = timeScale.timeToCoordinate(endSec);
-				if (x1 === null && x2 === null) continue;
-
-				const left = x1 ?? 0;
-				const right = x2 ?? left + 80;
-				if (right < 0) continue;
+				const x1 = resolveTimeToX(startSec, timeScale, this.candleSecs, tfSec);
+				const x2 = resolveTimeToX(endSec, timeScale, this.candleSecs, tfSec);
+				if (x1 === null || x2 === null) continue;
+				if (x2 <= 0 || x1 >= canvasWidth) continue;
 
 				bands.push({
-					x1: left,
-					x2: right,
+					x1,
+					x2,
 					fill: def.fill,
 					border: def.border,
 					label: def.name,
