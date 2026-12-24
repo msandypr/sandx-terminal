@@ -1,7 +1,12 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, onDestroy } from 'svelte';
 	import { marketStore } from '$lib/stores/market.svelte';
-	import type { Timeframe } from '$lib/types/market';
+	import {
+		EXCHANGE_META,
+		VALID_EXCHANGES,
+		type ExchangeId,
+		type Timeframe
+	} from '$lib/types/market';
 	import { formatPrice } from '$lib/utils';
 	import {
 		History,
@@ -71,6 +76,7 @@
 
 	// Form parameters
 	let symbol = $state(marketStore.symbol || 'BTCUSDT');
+	let exchange = $state<ExchangeId>(marketStore.exchange);
 	let timeframe = $state<Timeframe>('1h');
 	let candleCount = $state<number>(500);
 	let minScore = $state<number>(70);
@@ -79,30 +85,44 @@
 	let error = $state<string | null>(null);
 	let backtestData = $state<BacktestResult | null>(null);
 
-	const coinPresets = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'DOGEUSDT', 'SUIUSDT'];
+	const coinPresets = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XAUUSDT', 'DOGEUSDT', 'SUIUSDT'];
+	const backtestTimeframes: Timeframe[] = ['15m', '30m', '1h', '4h', '12h', '1d'];
+	let fetchController: AbortController | null = null;
 
 	onMount(() => {
 		runSimulation();
 	});
 
+	onDestroy(() => {
+		fetchController?.abort();
+	});
+
 	async function runSimulation() {
+		fetchController?.abort();
+		const controller = new AbortController();
+		fetchController = controller;
 		loading = true;
 		error = null;
 		try {
 			const res = await fetch(
-				`/api/backtest?symbol=${symbol}&timeframe=${timeframe}&candles=${candleCount}&minScore=${minScore}&minRr=1.5&exchange=${marketStore.exchange}`
+				`/api/backtest?symbol=${symbol}&timeframe=${timeframe}&candles=${candleCount}&minScore=${minScore}&minRr=1.5&exchange=${exchange}`,
+				{ signal: controller.signal }
 			);
 			const json = await res.json();
+			if (controller.signal.aborted) return;
 			if (json.success && json.data) {
 				backtestData = json.data;
 			} else {
 				throw new Error(json.error || 'Backtest failed');
 			}
 		} catch (err: unknown) {
+			if (err instanceof DOMException && err.name === 'AbortError') return;
 			console.error('[Backtest Error]:', err);
 			error = err instanceof Error ? err.message : 'Failed to run backtest simulation';
 		} finally {
-			loading = false;
+			if (!controller.signal.aborted) {
+				loading = false;
+			}
 		}
 	}
 
@@ -152,44 +172,48 @@
 </script>
 
 <svelte:head>
-	<title>Backtest Simulator — SANDX Terminal</title>
+	<title>Backtest Simulator · SANDX Terminal</title>
 </svelte:head>
 
 <div class="mx-auto flex max-w-[1920px] flex-col gap-3.5 pb-12">
 	<!-- Page Header -->
 	<div
-		class="flex flex-col justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3.5 sm:p-4 md:flex-row md:items-center"
+		class="flex flex-col justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#1c1c1e] p-4 md:flex-row md:items-center"
 	>
 		<div>
-			<div class="flex items-center gap-2">
-				<History class="h-5 w-5 text-zinc-300" />
-				<h1 class="font-mono text-base font-bold tracking-tight text-zinc-100 sm:text-lg">
-					BACKTEST SIMULATOR
+			<div class="flex flex-wrap items-center gap-2">
+				<History class="h-5 w-5 text-[#0a84ff]" aria-hidden="true" />
+				<h1 class="text-[16px] font-bold tracking-tight text-white sm:text-[18px]">
+					Backtest Simulator
 				</h1>
 				<span
-					class="rounded border border-indigo-500/30 bg-indigo-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-indigo-400"
+					class="rounded-md bg-[#0a84ff]/15 px-2 py-0.5 text-[10px] font-semibold text-[#64d2ff]"
 				>
-					WALK-FORWARD STATISTICAL ENGINE
+					Walk-Forward Engine
 				</span>
 			</div>
-			<p class="mt-1 text-xs text-zinc-400">
-				Simulate trade setups on historical candles without lookahead bias to evaluate strategy
-				expectancy.
+			<p class="mt-1 text-[12px] text-[#98989d]">
+				Simulasi setup trading pada candle historis tanpa lookahead bias untuk crypto dan Gold
+				(XAU).
 			</p>
 		</div>
 
 		<!-- Quick Presets -->
-		<div class="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
-			<span class="mr-1 text-[10px] font-semibold text-zinc-500 uppercase">Presets:</span>
+		<div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+			<span class="mr-1 text-[10px] font-semibold text-[#8e8e93] uppercase">Preset:</span>
 			{#each coinPresets as cp (cp)}
 				<button
+					type="button"
 					onclick={() => {
 						symbol = cp;
+						if (cp === 'XAUUSDT') exchange = 'binance_perp';
 						runSimulation();
 					}}
-					class="rounded-md px-2 py-0.5 transition-colors {symbol === cp
-						? 'bg-zinc-100 font-bold text-zinc-950'
-						: 'border border-zinc-700/60 bg-zinc-800/80 text-zinc-400 hover:text-zinc-200'}"
+					class="rounded-lg px-2.5 py-1 font-medium transition-colors {symbol === cp
+						? cp === 'XAUUSDT'
+							? 'bg-[#ffd60a] font-semibold text-black'
+							: 'bg-[#0a84ff] font-semibold text-white'
+						: 'bg-[#2c2c2e] text-[#d1d1d6] hover:bg-[#3a3a3c] hover:text-white'}"
 				>
 					{cp.replace('USDT', '')}
 				</button>
@@ -199,32 +223,45 @@
 
 	<!-- Configuration Controls Form -->
 	<div
-		class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3 text-xs sm:p-4"
+		class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#1c1c1e] p-3.5 text-[12px] sm:p-4"
 	>
 		<div class="flex flex-wrap items-center gap-3 sm:gap-4">
 			<!-- Symbol Input -->
 			<div class="flex items-center gap-2">
-				<span class="font-mono text-[11px] font-semibold text-zinc-400 uppercase">Pair:</span>
+				<span class="text-[11px] font-semibold text-[#8e8e93]">Pair</span>
 				<input
 					type="text"
 					bind:value={symbol}
-					placeholder="e.g. BTCUSDT"
-					class="w-28 rounded-lg border border-zinc-800 bg-zinc-950/80 px-2.5 py-1.5 font-mono text-xs font-bold text-zinc-100 uppercase focus:border-zinc-700 focus:outline-none"
+					placeholder="BTCUSDT"
+					class="w-28 rounded-lg border-0 bg-[#141416] px-2.5 py-1.5 text-[12px] font-semibold text-white uppercase focus:ring-2 focus:ring-[#0a84ff] focus:outline-none"
 				/>
 			</div>
 
-			<!-- Timeframe Pills -->
-			<div class="flex items-center gap-1 font-mono">
-				<span class="mr-1 hidden text-[10px] font-semibold text-zinc-500 uppercase sm:inline"
-					>Timeframe:</span
+			<!-- Exchange Select -->
+			<div class="flex items-center gap-2">
+				<span class="text-[11px] font-semibold text-[#8e8e93]">Exchange</span>
+				<select
+					aria-label="Pilih exchange backtest"
+					bind:value={exchange}
+					class="rounded-lg border-0 bg-[#141416] py-1.5 pr-8 pl-2.5 text-[12px] font-medium text-[#f5f5f7] focus:ring-2 focus:ring-[#0a84ff] focus:outline-none"
 				>
-				{#each ['15m', '1h', '4h', '1d'] as const as tf (tf)}
+					{#each VALID_EXCHANGES as ex (ex)}
+						<option value={ex}>{EXCHANGE_META[ex].label}</option>
+					{/each}
+				</select>
+			</div>
+
+			<!-- Timeframe Pills (aligned with active Chart timeframes) -->
+			<div class="flex flex-wrap items-center gap-1">
+				<span class="mr-1 hidden text-[11px] font-semibold text-[#8e8e93] sm:inline">TF</span>
+				{#each backtestTimeframes as tf (tf)}
 					<button
+						type="button"
 						onclick={() => (timeframe = tf)}
-						class="min-w-[32px] rounded-md px-2 py-1 font-mono text-[11px] font-medium transition-colors {timeframe ===
+						class="min-w-[34px] rounded-lg px-2 py-1 text-[11px] font-medium tabular-nums transition-colors {timeframe ===
 						tf
-							? 'bg-zinc-100 font-bold text-zinc-950 shadow-xs'
-							: 'border border-zinc-700/50 bg-zinc-800/70 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'}"
+							? 'bg-[#0a84ff] font-semibold text-white'
+							: 'bg-[#141416] text-[#98989d] hover:bg-[#2c2c2e] hover:text-white'}"
 					>
 						{tf.toUpperCase()}
 					</button>
@@ -232,17 +269,16 @@
 			</div>
 
 			<!-- Sample Size -->
-			<div class="flex items-center gap-1.5 font-mono">
-				<span class="mr-1 hidden text-[10px] font-semibold text-zinc-500 uppercase sm:inline"
-					>Candles:</span
-				>
+			<div class="flex items-center gap-1">
+				<span class="mr-1 hidden text-[11px] font-semibold text-[#8e8e93] sm:inline">Candle</span>
 				{#each [300, 500, 1000] as const as count (count)}
 					<button
+						type="button"
 						onclick={() => (candleCount = count)}
-						class="rounded-md px-2 py-1 font-mono text-[11px] transition-colors {candleCount ===
+						class="rounded-lg px-2 py-1 text-[11px] tabular-nums transition-colors {candleCount ===
 						count
-							? 'bg-zinc-700 font-semibold text-zinc-100'
-							: 'border border-zinc-800 bg-zinc-800/50 text-zinc-400 hover:text-zinc-200'}"
+							? 'bg-[#2c2c2e] font-semibold text-white'
+							: 'bg-[#141416] text-[#98989d] hover:bg-[#2c2c2e] hover:text-white'}"
 					>
 						{count}
 					</button>
@@ -250,16 +286,17 @@
 			</div>
 
 			<!-- Min Score -->
-			<div class="flex items-center gap-1.5 font-mono">
-				<span class="mr-1 hidden text-[10px] font-semibold text-zinc-500 uppercase sm:inline"
-					>Min Score:</span
+			<div class="flex items-center gap-1">
+				<span class="mr-1 hidden text-[11px] font-semibold text-[#8e8e93] sm:inline">Min Score</span
 				>
 				{#each [65, 70, 75, 80] as const as score (score)}
 					<button
+						type="button"
 						onclick={() => (minScore = score)}
-						class="rounded-md px-2 py-1 font-mono text-[11px] transition-colors {minScore === score
-							? 'border border-amber-700/70 bg-amber-950/80 font-bold text-amber-300'
-							: 'border border-zinc-800 bg-zinc-800/50 text-zinc-400 hover:text-zinc-200'}"
+						class="rounded-lg px-2 py-1 text-[11px] tabular-nums transition-colors {minScore ===
+						score
+							? 'bg-[#ffd60a]/15 font-semibold text-[#ffd60a]'
+							: 'bg-[#141416] text-[#98989d] hover:bg-[#2c2c2e] hover:text-white'}"
 					>
 						&ge;{score}
 					</button>
@@ -269,15 +306,16 @@
 
 		<!-- Run Simulation Button -->
 		<button
+			type="button"
 			onclick={runSimulation}
 			disabled={loading}
-			class="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-zinc-100 px-4 py-2 text-xs font-bold text-zinc-950 shadow-xs transition-all hover:bg-white disabled:opacity-50"
+			class="flex shrink-0 items-center gap-1.5 rounded-xl bg-[#0a84ff] px-4 py-2 text-[12px] font-semibold text-white transition-colors hover:bg-[#0071e3] disabled:opacity-50"
 		>
 			{#if loading}
-				<RefreshCw class="h-3.5 w-3.5 animate-spin text-zinc-950" />
+				<RefreshCw class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
 				<span>Simulating...</span>
 			{:else}
-				<Play class="h-3.5 w-3.5 fill-zinc-950" />
+				<Play class="h-3.5 w-3.5 fill-white" aria-hidden="true" />
 				<span>Run Backtest</span>
 			{/if}
 		</button>
@@ -411,7 +449,7 @@
 					</h3>
 				</div>
 				<div class="font-mono text-[10px] text-zinc-500">
-					{formatDate(backtestData.period.start)} — {formatDate(backtestData.period.end)}
+					{formatDate(backtestData.period.start)} - {formatDate(backtestData.period.end)}
 				</div>
 			</div>
 
@@ -435,7 +473,7 @@
 						<!-- Equity Curve Line -->
 						<polyline
 							fill="none"
-							stroke={backtestData.summary.totalR >= 0 ? '#10b981' : '#f43f5e'}
+							stroke={backtestData.summary.totalR >= 0 ? '#30d158' : '#ff453a'}
 							stroke-width="2.5"
 							stroke-linecap="round"
 							stroke-linejoin="round"

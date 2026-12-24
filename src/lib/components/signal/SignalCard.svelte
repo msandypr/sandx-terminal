@@ -6,13 +6,10 @@
 		ArrowDownRight,
 		PauseCircle,
 		ShieldAlert,
-		Target,
-		Crosshair,
 		Calculator,
-		CheckSquare
+		CheckSquare,
+		ChevronDown
 	} from 'lucide-svelte';
-	import { Card, CardContent } from '$lib/components/ui/card';
-	import { Badge } from '$lib/components/ui/badge';
 	import { formatPrice } from '$lib/utils';
 	import PositionSizeCalculator from '$lib/components/trade/PositionSizeCalculator.svelte';
 	import TradeChecklistModal from '$lib/components/trade/TradeChecklistModal.svelte';
@@ -42,235 +39,243 @@
 			? Math.abs(((signal.takeProfit - signal.entry) / signal.entry) * 100).toFixed(2)
 			: '0.00'
 	);
+
+	let statusMeta = $derived.by(() => {
+		const dir = signal?.direction;
+		if (dir === 'LONG') {
+			return {
+				title: 'Peluang Beli (LONG)',
+				summary: 'Arah tren, momentum, dan filter risiko sedang mendukung posisi naik.',
+				badgeClass: 'bg-[#30d158]/15 text-[#30d158]'
+			};
+		}
+		if (dir === 'SHORT') {
+			return {
+				title: 'Peluang Jual (SHORT)',
+				summary: 'Arah tren, momentum, dan filter risiko sedang mendukung posisi turun.',
+				badgeClass: 'bg-[#ff453a]/15 text-[#ff453a]'
+			};
+		}
+		if (dir === 'WAIT') {
+			return {
+				title: 'Tunggu Konfirmasi',
+				summary:
+					signal?.risks?.[0] ??
+					'Belum ada titik masuk yang rapi. Tunggu candle baru atau pullback.',
+				badgeClass: 'bg-[#ffd60a]/15 text-[#ffd60a]'
+			};
+		}
+		return {
+			title: 'Jangan Masuk Dulu',
+			summary:
+				signal?.risks?.[0] ?? 'Kondisi pasar belum memenuhi filter risiko untuk membuka posisi.',
+			badgeClass: 'bg-white/[0.08] text-[#d1d1d6]'
+		};
+	});
+
+	let scoreColor = $derived(
+		signal && signal.score >= 70
+			? 'text-[#30d158]'
+			: signal && signal.score >= 50
+				? 'text-[#ffd60a]'
+				: 'text-[#98989d]'
+	);
+
+	let scoreBarColor = $derived(
+		signal && signal.score >= 70
+			? 'bg-[#30d158]'
+			: signal && signal.score >= 50
+				? 'bg-[#ffd60a]'
+				: 'bg-[#636366]'
+	);
+
+	let breakdownRows = $derived(
+		signal?.scoreBreakdown
+			? [
+					{ label: 'Tren EMA (20%)', value: signal.scoreBreakdown.trend },
+					{ label: 'Struktur & ICT (20%)', value: signal.scoreBreakdown.structure },
+					{ label: 'Momentum RSI (15%)', value: signal.scoreBreakdown.momentum },
+					{ label: 'Volume & sesi (15%)', value: signal.scoreBreakdown.volume },
+					{ label: 'Derivatif & OI (10%)', value: signal.scoreBreakdown.derivatives },
+					{ label: 'Volatilitas (10%)', value: signal.scoreBreakdown.volatility },
+					{ label: 'Timeframe besar (10%)', value: signal.scoreBreakdown.consensus }
+				]
+			: []
+	);
 </script>
 
-<Card class="border-zinc-800/80 bg-zinc-900/50">
-	<CardContent class="flex flex-col gap-3.5 p-3.5 text-zinc-200 sm:p-4">
-		<!-- Signal Header Badge & Strategy -->
-		<div class="flex items-start justify-between">
-			<div>
-				<div class="flex flex-wrap items-center gap-2">
+<section
+	class="flex flex-col gap-5 rounded-[20px] border border-white/[0.06] bg-[#1c1c1e] p-5 sm:p-6"
+>
+	<!-- Primary Answer: Status + Score -->
+	<div class="flex flex-wrap items-start justify-between gap-4">
+		<div class="flex min-w-0 flex-1 flex-col gap-2">
+			<div class="flex flex-wrap items-center gap-2">
+				<span
+					class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-semibold {statusMeta.badgeClass}"
+				>
 					{#if signal?.direction === 'LONG'}
-						<Badge variant="emerald" class="px-2.5 py-1 text-xs font-semibold tracking-wide">
-							<ArrowUpRight class="h-3.5 w-3.5" /> LONG
-						</Badge>
+						<ArrowUpRight class="h-3.5 w-3.5" aria-hidden="true" />
 					{:else if signal?.direction === 'SHORT'}
-						<Badge variant="rose" class="px-2.5 py-1 text-xs font-semibold tracking-wide">
-							<ArrowDownRight class="h-3.5 w-3.5" /> SHORT
-						</Badge>
+						<ArrowDownRight class="h-3.5 w-3.5" aria-hidden="true" />
 					{:else if signal?.direction === 'WAIT'}
-						<Badge variant="amber" class="px-2.5 py-1 text-xs font-semibold tracking-wide">
-							<PauseCircle class="h-3.5 w-3.5" /> WAIT
-						</Badge>
+						<PauseCircle class="h-3.5 w-3.5" aria-hidden="true" />
 					{:else}
-						<Badge
-							variant="secondary"
-							class="px-2.5 py-1 text-xs font-semibold tracking-wide text-zinc-400"
-						>
-							<ShieldAlert class="h-3.5 w-3.5" /> NO TRADE
-						</Badge>
+						<ShieldAlert class="h-3.5 w-3.5" aria-hidden="true" />
 					{/if}
-					<span class="font-mono text-xs text-zinc-400"
-						>TF: <b class="text-zinc-200">{signal?.timeframe?.toUpperCase() ?? '1H'}</b></span
-					>
-				</div>
-				<p class="mt-1.5 line-clamp-1 text-xs text-zinc-400">
-					{signal?.strategy ?? 'Searching setup...'}
-				</p>
+					{statusMeta.title}
+				</span>
+				<span class="text-[12px] text-[#8e8e93]">
+					{signal?.timeframe?.toUpperCase() ?? marketStore.timeframe.toUpperCase()} · {signal?.strategy ??
+						'Menganalisis'}
+				</span>
 			</div>
 
-			<div class="text-right">
-				<div class="text-[10px] font-medium tracking-wider text-zinc-500 uppercase">
-					Quality Score
-				</div>
-				<div
-					class="font-mono text-2xl font-bold {signal && signal.score >= 70
-						? 'text-emerald-400'
-						: signal && signal.score >= 50
-							? 'text-amber-400'
-							: 'text-zinc-400'}"
-				>
-					{signal?.score ?? 0}<span class="text-xs font-normal text-zinc-500">/100</span>
-				</div>
-			</div>
+			<p class="max-w-xl text-[14px] leading-relaxed text-[#d1d1d6]">
+				{statusMeta.summary}
+			</p>
 		</div>
 
-		<!-- Probability, EV, and Risk/Reward -->
-		<div
-			class="grid grid-cols-3 gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 p-2.5 font-mono text-xs"
+		<div class="flex shrink-0 flex-col items-end">
+			<span class="text-[11px] font-medium text-[#8e8e93]">Skor kualitas</span>
+			<div class="flex items-baseline gap-0.5 tabular-nums">
+				<span class="text-[34px] leading-none font-bold tracking-tight {scoreColor}">
+					{signal?.score ?? 0}
+				</span>
+				<span class="text-[13px] font-medium text-[#8e8e93]">/100</span>
+			</div>
+			<div class="mt-2 h-1.5 w-24 overflow-hidden rounded-full bg-[#2c2c2e]">
+				<div
+					class="h-full rounded-full transition-all duration-300 {scoreBarColor}"
+					style="width: {Math.min(100, Math.max(0, signal?.score ?? 0))}%"
+				></div>
+			</div>
+		</div>
+	</div>
+
+	<!-- Key Metrics (Calm 3-column summary) -->
+	<div class="grid grid-cols-3 divide-x divide-white/[0.06] rounded-2xl bg-[#141416] py-3">
+		<div class="px-3 text-center">
+			<div class="text-[11px] text-[#8e8e93]">Peluang (est.)</div>
+			<div class="mt-0.5 text-[16px] font-semibold text-white tabular-nums">
+				{signal?.probability ?? 0}%
+			</div>
+		</div>
+		<div class="px-3 text-center">
+			<div class="text-[11px] text-[#8e8e93]">Nilai harapan</div>
+			<div
+				class="mt-0.5 text-[16px] font-semibold tabular-nums {signal && signal.expectancy > 0
+					? 'text-[#30d158]'
+					: signal && signal.expectancy < 0
+						? 'text-[#ff453a]'
+						: 'text-[#d1d1d6]'}"
+			>
+				{signal && signal.expectancy > 0 ? `+${signal.expectancy}R` : `${signal?.expectancy ?? 0}R`}
+			</div>
+		</div>
+		<div class="px-3 text-center">
+			<div class="text-[11px] text-[#8e8e93]">Risk : Reward</div>
+			<div class="mt-0.5 text-[16px] font-semibold text-white tabular-nums">
+				{signal && signal.riskReward > 0 ? `1 : ${signal.riskReward}` : '-'}
+			</div>
+		</div>
+	</div>
+
+	<!-- Trade Plan (only when active LONG or SHORT) -->
+	{#if signal && (signal.direction === 'LONG' || signal.direction === 'SHORT')}
+		<div class="divide-y divide-white/[0.06] rounded-2xl bg-[#141416] px-4">
+			<div class="flex items-center justify-between py-3 text-[14px]">
+				<span class="text-[#98989d]">Harga masuk (Entry)</span>
+				<span class="font-semibold text-[#64d2ff] tabular-nums">
+					${formatPrice(signal.entry)}
+				</span>
+			</div>
+			<div class="flex items-center justify-between py-3 text-[14px]">
+				<span class="text-[#98989d]">Batas rugi (Stop Loss)</span>
+				<span class="font-semibold text-[#ff453a] tabular-nums">
+					${formatPrice(signal.stopLoss)}
+					<span class="ml-1 text-[12px] font-normal text-[#ff453a]/80">(-{slPercent}%)</span>
+				</span>
+			</div>
+			<div class="flex items-center justify-between py-3 text-[14px]">
+				<span class="text-[#98989d]">Target untung (Take Profit)</span>
+				<span class="font-semibold text-[#30d158] tabular-nums">
+					${formatPrice(signal.takeProfit)}
+					<span class="ml-1 text-[12px] font-normal text-[#30d158]/80">(+{tpPercent}%)</span>
+				</span>
+			</div>
+		</div>
+	{/if}
+
+	<!-- Primary Actions -->
+	<div class="flex flex-wrap items-center gap-2.5">
+		<button
+			type="button"
+			onclick={() => (isCalculatorOpen = true)}
+			class="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#0a84ff] px-4 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#0071e3] focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none sm:flex-none"
 		>
-			<div>
-				<span class="text-[9px] tracking-wider text-zinc-500 uppercase">Win Prob</span>
-				<div class="text-xs font-semibold text-zinc-200 sm:text-sm">
-					{signal?.probability ?? 0}%
-				</div>
-			</div>
-			<div>
-				<span class="text-[9px] tracking-wider text-zinc-500 uppercase">Expected Val</span>
-				<div
-					class="text-xs font-semibold sm:text-sm {signal && signal.expectancy > 0
-						? 'text-emerald-400'
-						: signal && signal.expectancy < 0
-							? 'text-rose-400'
-							: 'text-zinc-400'}"
-				>
-					{signal && signal.expectancy > 0
-						? `+${signal.expectancy}R`
-						: `${signal?.expectancy ?? 0}R`}
-				</div>
-			</div>
-			<div>
-				<span class="text-[9px] tracking-wider text-zinc-500 uppercase">Risk/Reward</span>
-				<div class="text-xs font-semibold text-zinc-200 sm:text-sm">
-					1 : {signal?.riskReward ?? 2.0}
-				</div>
-			</div>
-		</div>
+			<Calculator class="h-4 w-4" aria-hidden="true" />
+			<span>Hitung ukuran posisi</span>
+		</button>
 
-		<!-- Execution Levels (Entry, SL, TP) -->
-		{#if signal && (signal.direction === 'LONG' || signal.direction === 'SHORT')}
-			<div
-				class="flex flex-col gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3 font-mono text-xs"
+		<button
+			type="button"
+			onclick={() => (isChecklistOpen = true)}
+			class="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#2c2c2e] px-4 py-2.5 text-[13px] font-medium text-[#f5f5f7] transition-colors hover:bg-[#3a3a3c] focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none sm:flex-none"
+		>
+			<CheckSquare class="h-4 w-4 text-[#30d158]" aria-hidden="true" />
+			<span>Checklist sebelum masuk</span>
+		</button>
+	</div>
+
+	<!-- Progressive Disclosure: Score Breakdown -->
+	{#if breakdownRows.length > 0}
+		<details class="group rounded-2xl bg-[#141416] px-4 py-2.5">
+			<summary
+				class="flex list-none items-center justify-between text-[13px] font-medium text-[#d1d1d6] select-none"
 			>
-				<div class="flex items-center justify-between">
-					<span class="flex items-center gap-1.5 text-zinc-400">
-						<Crosshair class="h-3.5 w-3.5 text-sky-400" /> Entry
-					</span>
-					<span class="font-semibold text-sky-400">${formatPrice(signal.entry)}</span>
-				</div>
-
-				<div class="flex items-center justify-between border-t border-zinc-800/80 pt-1.5">
-					<span class="flex items-center gap-1.5 text-zinc-400">
-						<ShieldAlert class="h-3.5 w-3.5 text-rose-400" /> Stop Loss
-					</span>
-					<span class="font-semibold text-rose-400">
-						${formatPrice(signal.stopLoss)}
-						<span class="text-[10px] font-normal text-rose-400/80">(-{slPercent}%)</span>
-					</span>
-				</div>
-
-				<div class="flex items-center justify-between border-t border-zinc-800/80 pt-1.5">
-					<span class="flex items-center gap-1.5 text-zinc-400">
-						<Target class="h-3.5 w-3.5 text-emerald-400" /> Take Profit
-					</span>
-					<span class="font-semibold text-emerald-400">
-						${formatPrice(signal.takeProfit)}
-						<span class="text-[10px] font-normal text-emerald-400/80">(+{tpPercent}%)</span>
-					</span>
-				</div>
-
-				<!-- Position Sizing & Pre-Flight Checklist Buttons -->
-				<div class="mt-1 grid grid-cols-2 gap-2">
-					<button
-						type="button"
-						onclick={() => (isCalculatorOpen = true)}
-						class="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-sky-800/80 bg-sky-950/40 py-2 font-mono text-xs font-semibold text-sky-300 transition-all hover:bg-sky-900/50 hover:text-white"
-					>
-						<Calculator class="h-3.5 w-3.5 text-sky-400" />
-						<span>Size & Risk</span>
-					</button>
-
-					<button
-						type="button"
-						onclick={() => (isChecklistOpen = true)}
-						class="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-emerald-800/80 bg-emerald-950/40 py-2 font-mono text-xs font-semibold text-emerald-300 transition-all hover:bg-emerald-900/50 hover:text-white"
-					>
-						<CheckSquare class="h-3.5 w-3.5 text-emerald-400" />
-						<span>Trade Checklist</span>
-					</button>
-				</div>
+				<span>Lihat rincian skor</span>
+				<ChevronDown
+					class="h-4 w-4 text-[#8e8e93] transition-transform duration-150 group-open:rotate-180"
+					aria-hidden="true"
+				/>
+			</summary>
+			<div class="mt-3 flex flex-col gap-2.5 border-t border-white/[0.06] pt-3">
+				{#each breakdownRows as row (row.label)}
+					<div class="flex flex-col gap-1">
+						<div class="flex items-center justify-between text-[12px]">
+							<span class="text-[#98989d]">{row.label}</span>
+							<span class="font-medium text-[#f5f5f7] tabular-nums">{row.value}/100</span>
+						</div>
+						<div class="h-1.5 w-full overflow-hidden rounded-full bg-[#2c2c2e]">
+							<div
+								class="h-full rounded-full {row.value >= 70
+									? 'bg-[#30d158]'
+									: row.value >= 50
+										? 'bg-[#ffd60a]'
+										: 'bg-[#ff453a]'}"
+								style="width: {Math.min(100, Math.max(0, row.value))}%"
+							></div>
+						</div>
+					</div>
+				{/each}
 			</div>
-		{:else}
-			<div
-				class="flex flex-col gap-2 rounded-lg border border-zinc-800/60 bg-zinc-950/40 p-3 text-center text-xs text-zinc-500"
-			>
-				<span>No active trade trigger at current candle. Awaiting confirmation.</span>
-				<div class="mt-1 flex items-center justify-center gap-2">
-					<button
-						type="button"
-						onclick={() => (isCalculatorOpen = true)}
-						class="flex cursor-pointer items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 font-mono text-[10px] text-zinc-400 transition-colors hover:text-zinc-200"
-					>
-						<Calculator class="h-3 w-3" /> Calculator
-					</button>
-					<button
-						type="button"
-						onclick={() => (isChecklistOpen = true)}
-						class="flex cursor-pointer items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 font-mono text-[10px] text-zinc-400 transition-colors hover:text-zinc-200"
-					>
-						<CheckSquare class="h-3 w-3" /> Trade Checklist
-					</button>
-				</div>
-			</div>
-		{/if}
+		</details>
+	{/if}
+</section>
 
-		<PositionSizeCalculator
-			bind:isOpen={isCalculatorOpen}
-			symbol={signal?.symbol || 'BTCUSDT'}
-			direction={signal?.direction || 'LONG'}
-			entry={signal?.entry || currentPrice}
-			stopLoss={signal?.stopLoss || (currentPrice > 0 ? currentPrice * 0.98 : 0)}
-			takeProfit={signal?.takeProfit || (currentPrice > 0 ? currentPrice * 1.04 : 0)}
-		/>
+<PositionSizeCalculator
+	bind:isOpen={isCalculatorOpen}
+	symbol={signal?.symbol || marketStore.symbol}
+	direction={signal?.direction || 'LONG'}
+	entry={signal?.entry || currentPrice}
+	stopLoss={signal?.stopLoss || (currentPrice > 0 ? currentPrice * 0.98 : 0)}
+	takeProfit={signal?.takeProfit || (currentPrice > 0 ? currentPrice * 1.04 : 0)}
+/>
 
-		<TradeChecklistModal
-			bind:isOpen={isChecklistOpen}
-			{signal}
-			{derivatives}
-			mtfAnalysis={marketStore.mtfAnalysis}
-		/>
-
-		<!-- Score Breakdown Mini Bars -->
-		{#if signal?.scoreBreakdown}
-			<div class="flex flex-col gap-1.5 border-t border-zinc-800/80 pt-2 text-[11px]">
-				<span class="text-[9px] font-semibold tracking-wider text-zinc-500 uppercase"
-					>Quality Breakdown</span
-				>
-				<div class="grid grid-cols-2 gap-x-4 gap-y-1 text-[10px] text-zinc-400 sm:text-[11px]">
-					<div class="flex items-center justify-between">
-						<span>Trend (20%):</span>
-						<span class="font-mono font-medium text-zinc-200"
-							>{signal.scoreBreakdown.trend}/100</span
-						>
-					</div>
-					<div class="flex items-center justify-between">
-						<span>Structure (20%):</span>
-						<span class="font-mono font-medium text-zinc-200"
-							>{signal.scoreBreakdown.structure}/100</span
-						>
-					</div>
-					<div class="flex items-center justify-between">
-						<span>Momentum (15%):</span>
-						<span class="font-mono font-medium text-zinc-200"
-							>{signal.scoreBreakdown.momentum}/100</span
-						>
-					</div>
-					<div class="flex items-center justify-between">
-						<span>Volume (15%):</span>
-						<span class="font-mono font-medium text-zinc-200"
-							>{signal.scoreBreakdown.volume}/100</span
-						>
-					</div>
-					<div class="flex items-center justify-between">
-						<span>Derivatives (10%):</span>
-						<span class="font-mono font-medium text-zinc-200"
-							>{signal.scoreBreakdown.derivatives}/100</span
-						>
-					</div>
-					<div class="flex items-center justify-between">
-						<span>Volatility (10%):</span>
-						<span class="font-mono font-medium text-zinc-200"
-							>{signal.scoreBreakdown.volatility}/100</span
-						>
-					</div>
-					<div class="flex items-center justify-between">
-						<span>HTF Consensus (10%):</span>
-						<span class="font-mono font-medium text-zinc-200"
-							>{signal.scoreBreakdown.consensus}/100</span
-						>
-					</div>
-				</div>
-			</div>
-		{/if}
-	</CardContent>
-</Card>
+<TradeChecklistModal
+	bind:isOpen={isChecklistOpen}
+	{signal}
+	{derivatives}
+	mtfAnalysis={marketStore.mtfAnalysis}
+/>

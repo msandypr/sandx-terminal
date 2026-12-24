@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { marketStore } from '$lib/stores/market.svelte';
-	import { EXCHANGE_META, type Timeframe } from '$lib/types/market';
+	import { EXCHANGE_META, isGoldSymbol, type Timeframe } from '$lib/types/market';
 	import { formatPrice } from '$lib/utils';
 	import {
 		Search,
@@ -59,6 +59,7 @@
 	let autoRefresh = $state(true);
 
 	let refreshTimer: ReturnType<typeof setInterval> | null = null;
+	let fetchController: AbortController | null = null;
 
 	onMount(() => {
 		fetchScannerData();
@@ -73,26 +74,35 @@
 
 	onDestroy(() => {
 		if (refreshTimer) clearInterval(refreshTimer);
+		fetchController?.abort();
 	});
 
 	async function fetchScannerData(silent = false) {
+		fetchController?.abort();
+		const controller = new AbortController();
+		fetchController = controller;
 		if (!silent) loading = true;
 		error = null;
 		try {
 			const res = await fetch(
-				`/api/scanner?timeframe=${selectedTf}&limit=35&exchange=${marketStore.exchange}`
+				`/api/scanner?timeframe=${selectedTf}&limit=35&exchange=${marketStore.exchange}`,
+				{ signal: controller.signal }
 			);
 			const data = await res.json();
+			if (controller.signal.aborted) return;
 			if (data.success && Array.isArray(data.coins)) {
 				coins = data.coins;
 			} else {
 				throw new Error(data.error || 'Failed to load scanner data');
 			}
 		} catch (err: unknown) {
+			if (err instanceof DOMException && err.name === 'AbortError') return;
 			console.error('[Scanner Error]:', err);
 			error = err instanceof Error ? err.message : 'Error fetching scanner data';
 		} finally {
-			loading = false;
+			if (!controller.signal.aborted) {
+				loading = false;
+			}
 		}
 	}
 
@@ -103,7 +113,7 @@
 
 	function handleSelectCoin(sym: string) {
 		marketStore.setSymbol(sym, selectedTf);
-		goto(resolve('/'));
+		goto(resolve(isGoldSymbol(sym) ? '/gold' : '/chart'));
 	}
 
 	// Computed statistics
@@ -163,7 +173,7 @@
 </script>
 
 <svelte:head>
-	<title>Market Scanner — SANDX Terminal</title>
+	<title>Market Scanner · SANDX Terminal</title>
 </svelte:head>
 
 <div class="mx-auto flex max-w-[1920px] flex-col gap-3.5 pb-10">
@@ -254,7 +264,7 @@
 					onclick={() => (directionFilter = 'ALL')}
 					class="rounded-md px-2.5 py-1 transition-colors {directionFilter === 'ALL'
 						? 'border border-zinc-700 bg-zinc-800 text-zinc-100'
-						: 'hover:bg-zinc-850 text-zinc-400 hover:text-zinc-200'}"
+						: 'text-zinc-400 hover:bg-zinc-850 hover:text-zinc-200'}"
 				>
 					ALL ({coins.length})
 				</button>
@@ -263,7 +273,7 @@
 					class="flex items-center gap-1 rounded-md px-2.5 py-1 transition-colors {directionFilter ===
 					'LONG'
 						? 'border border-emerald-800/80 bg-emerald-950/80 font-semibold text-emerald-300'
-						: 'hover:bg-zinc-850 text-zinc-400 hover:text-emerald-400'}"
+						: 'text-zinc-400 hover:bg-zinc-850 hover:text-emerald-400'}"
 				>
 					LONG ({activeLongs})
 				</button>
@@ -272,7 +282,7 @@
 					class="flex items-center gap-1 rounded-md px-2.5 py-1 transition-colors {directionFilter ===
 					'SHORT'
 						? 'border border-rose-800/80 bg-rose-950/80 font-semibold text-rose-300'
-						: 'hover:bg-zinc-850 text-zinc-400 hover:text-rose-400'}"
+						: 'text-zinc-400 hover:bg-zinc-850 hover:text-rose-400'}"
 				>
 					SHORT ({activeShorts})
 				</button>
@@ -281,7 +291,7 @@
 					class="flex items-center gap-1 rounded-md px-2.5 py-1 transition-colors {directionFilter ===
 					'HIGH_SCORE'
 						? 'border border-amber-800/80 bg-amber-950/80 font-semibold text-amber-300'
-						: 'hover:bg-zinc-850 text-zinc-400 hover:text-amber-400'}"
+						: 'text-zinc-400 hover:bg-zinc-850 hover:text-amber-400'}"
 				>
 					<Flame class="h-3 w-3 text-amber-400" />
 					SCORE &ge; 75

@@ -1,294 +1,288 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { marketStore } from '$lib/stores/market.svelte';
-	import { EXCHANGE_META } from '$lib/types/market';
+	import { EXCHANGE_META, isGoldSymbol } from '$lib/types/market';
+	import { computeIctBias } from '$lib/analysis/ict';
+	import { findOrderBlocks, type OrderBlockZone } from '$lib/indicators';
 	import SignalCard from '$lib/components/signal/SignalCard.svelte';
 	import MultiTimeframeConsensus from '$lib/components/signal/MultiTimeframeConsensus.svelte';
 	import InstitutionalAlphaCard from '$lib/components/signal/InstitutionalAlphaCard.svelte';
 	import SignalReasons from '$lib/components/signal/SignalReasons.svelte';
-	import { Card, CardContent } from '$lib/components/ui/card';
-	import { Activity, CandlestickChart } from 'lucide-svelte';
+	import { CandlestickChart } from 'lucide-svelte';
 	import { formatPrice } from '$lib/utils';
+
+	let isGold = $derived(isGoldSymbol(marketStore.symbol));
+
+	let ictBias = $derived.by(() => {
+		void marketStore.candlesRevision;
+		return computeIctBias(
+			marketStore.candles,
+			marketStore.indicators?.structure ?? null,
+			marketStore.levels
+		);
+	});
+
+	let rangePercent = $derived.by(() => {
+		if (!ictBias) return 50;
+		const span = ictBias.rangeHigh - ictBias.rangeLow;
+		if (span <= 0) return 50;
+		const cur =
+			marketStore.currentPrice ||
+			(marketStore.candles.length > 0
+				? marketStore.candles[marketStore.candles.length - 1].close
+				: ictBias.eqLevel);
+		return Math.min(100, Math.max(0, Math.round(((cur - ictBias.rangeLow) / span) * 100)));
+	});
+
+	let nearestOb = $derived.by<{ bull: OrderBlockZone | null; bear: OrderBlockZone | null }>(() => {
+		void marketStore.candlesRevision;
+		if (marketStore.candles.length < 8) return { bull: null, bear: null };
+		const cur =
+			marketStore.currentPrice || marketStore.candles[marketStore.candles.length - 1].close;
+		const unmit = findOrderBlocks(marketStore.candles, 120).filter((b) => !b.isMitigated);
+		const byDist = (a: { midpoint: number }, b: { midpoint: number }) =>
+			Math.abs(cur - a.midpoint) - Math.abs(cur - b.midpoint);
+		return {
+			bull: unmit.filter((b) => b.type === 'BULLISH').sort(byDist)[0] ?? null,
+			bear: unmit.filter((b) => b.type === 'BEARISH').sort(byDist)[0] ?? null
+		};
+	});
+
+	let rsiValue = $derived(marketStore.indicators?.latest?.rsi ?? null);
+	let rvolValue = $derived(marketStore.indicators?.latest?.rvol ?? null);
+	let atrValue = $derived(marketStore.indicators?.latest?.atr ?? null);
+	let emaStatus = $derived.by(() => {
+		const l = marketStore.indicators?.latest;
+		if (!l?.ema20 || !l?.ema50 || !l?.ema200) return { label: 'Memuat', color: 'text-[#8e8e93]' };
+		if (l.ema20 > l.ema50 && l.ema50 > l.ema200) {
+			return { label: 'Selaras naik', color: 'text-[#30d158]' };
+		}
+		if (l.ema20 < l.ema50 && l.ema50 < l.ema200) {
+			return { label: 'Selaras turun', color: 'text-[#ff453a]' };
+		}
+		return { label: 'Campuran', color: 'text-[#ffd60a]' };
+	});
 </script>
 
 <svelte:head>
-	<title>Signal — SANDX Terminal</title>
+	<title>{isGold ? 'Gold Signal' : 'Crypto Signal'} · SANDX Terminal</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-[1920px] flex-col gap-3 pb-8 sm:gap-4">
-	<!-- Signal Context Bar -->
-	<div
-		class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-4 py-2.5 text-xs"
-	>
-		<div class="flex flex-wrap items-center gap-2 font-mono">
-			<Activity class="h-4 w-4 text-emerald-400" />
-			<span class="font-bold text-zinc-100">QUANT SIGNAL ENGINE</span>
-			<span class="rounded bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-200">
-				{marketStore.symbol}
-			</span>
-			<span class="rounded bg-zinc-800/80 px-2 py-0.5 text-[10px] text-amber-300">
-				{EXCHANGE_META[marketStore.exchange].label}
-			</span>
-			<span class="rounded bg-zinc-800/80 px-2 py-0.5 text-[10px] text-zinc-300">
-				{marketStore.timeframe.toUpperCase()}
-			</span>
+<div class="mx-auto flex max-w-6xl flex-col gap-4 pb-10">
+	<!-- Calm Page Header -->
+	<div class="flex flex-wrap items-center justify-between gap-3 px-1 pt-1">
+		<div>
+			<div class="flex flex-wrap items-center gap-2">
+				<h1 class="text-[24px] font-bold tracking-tight text-white">
+					{marketStore.symbol}
+				</h1>
+				<span
+					class="rounded-full bg-[#1c1c1e] px-2.5 py-0.5 text-[12px] font-medium text-[#98989d]"
+				>
+					{EXCHANGE_META[marketStore.exchange].label}
+				</span>
+				<span
+					class="rounded-full bg-[#1c1c1e] px-2.5 py-0.5 text-[12px] font-medium text-[#d1d1d6]"
+				>
+					{marketStore.timeframe.toUpperCase()}
+				</span>
+			</div>
+			<p class="mt-0.5 text-[13px] text-[#8e8e93]">
+				Ringkasan sinyal, arah timeframe, dan level penting dalam satu tampilan.
+			</p>
 		</div>
 
 		<a
-			href={resolve('/')}
-			class="flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-[11px] font-medium text-zinc-200 transition-colors hover:bg-zinc-800"
+			href={resolve(isGold ? '/gold' : '/chart')}
+			class="inline-flex items-center gap-2 rounded-full bg-[#1c1c1e] px-4 py-2 text-[13px] font-medium text-[#f5f5f7] transition-colors hover:bg-[#2c2c2e] focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none"
 		>
-			<CandlestickChart class="h-3.5 w-3.5 text-emerald-400" />
-			<span>Buka di Chart Pro</span>
+			<CandlestickChart class="h-4 w-4 text-[#0a84ff]" aria-hidden="true" />
+			<span>{isGold ? 'Buka Gold Chart' : 'Buka Crypto Chart'}</span>
 		</a>
 	</div>
 
-	<div class="grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-12">
-		<!-- Left Column: Signal Card + Institutional Alpha -->
-		<div class="flex flex-col gap-3 sm:gap-4 lg:col-span-5 xl:col-span-4">
-			<SignalCard
-				signal={marketStore.signal}
-				derivatives={marketStore.derivatives}
-				currentPrice={marketStore.currentPrice}
-			/>
+	<!-- 1. Hero Decision Card -->
+	<SignalCard
+		signal={marketStore.signal}
+		derivatives={marketStore.derivatives}
+		currentPrice={marketStore.currentPrice}
+	/>
 
-			<InstitutionalAlphaCard institutional={marketStore.signal?.institutional} />
-		</div>
+	<!-- 2. Timeframe Direction -->
+	<MultiTimeframeConsensus
+		mtfAnalysis={marketStore.mtfAnalysis}
+		activeTimeframe={marketStore.timeframe}
+		onSelectTimeframe={(tf) => marketStore.setTimeframe(tf)}
+	/>
 
-		<!-- Right Column: MTF Consensus, Indicators, Reasons & Derivatives -->
-		<div class="flex flex-col gap-3 sm:gap-4 lg:col-span-7 xl:col-span-8">
-			<MultiTimeframeConsensus
-				mtfAnalysis={marketStore.mtfAnalysis}
-				activeTimeframe={marketStore.timeframe}
-				onSelectTimeframe={(tf) => marketStore.setTimeframe(tf)}
-			/>
+	<!-- 3. ICT Position Meter & Key Chart Levels -->
+	<section class="grid grid-cols-1 gap-4 lg:grid-cols-12">
+		<div
+			class="flex flex-col gap-4 rounded-[20px] border border-white/[0.06] bg-[#1c1c1e] p-5 lg:col-span-6"
+		>
+			<div class="flex items-baseline justify-between gap-2">
+				<h2 class="text-[15px] font-semibold text-white">Posisi harga (ICT)</h2>
+				{#if ictBias}
+					<span
+						class="text-[12px] font-semibold {ictBias.zone === 'DISCOUNT'
+							? 'text-[#30d158]'
+							: ictBias.zone === 'PREMIUM'
+								? 'text-[#ff453a]'
+								: 'text-[#ffd60a]'}"
+					>
+						{ictBias.zone === 'DISCOUNT'
+							? 'Discount (area bawah)'
+							: ictBias.zone === 'PREMIUM'
+								? 'Premium (area atas)'
+								: 'EQ (tengah rentang)'}
+					</span>
+				{/if}
+			</div>
 
-			<Card class="border-zinc-800/80 bg-zinc-900/50">
-				<CardContent class="flex flex-col gap-2.5 p-3 text-xs text-zinc-200 sm:p-3.5">
-					<div class="flex items-center justify-between border-b border-zinc-800/80 pb-2">
-						<div class="flex items-center gap-1.5">
-							<Activity class="h-3.5 w-3.5 text-zinc-400" />
-							<span class="font-semibold text-zinc-200">KEY MOMENTUM & TECHNICAL INDICATORS</span>
-						</div>
-						<span class="font-mono text-[10px] text-zinc-500">
-							{marketStore.timeframe.toUpperCase()} TIMEFRAME
+			{#if ictBias}
+				<!-- Visual Range Meter -->
+				<div class="flex flex-col gap-2">
+					<div class="relative h-3 w-full rounded-full bg-[#141416]">
+						<div class="absolute inset-y-0 left-1/2 w-px bg-[#ffd60a]/70"></div>
+						<div
+							class="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#1c1c1e] shadow-sm {ictBias.zone ===
+							'DISCOUNT'
+								? 'bg-[#30d158]'
+								: ictBias.zone === 'PREMIUM'
+									? 'bg-[#ff453a]'
+									: 'bg-[#ffd60a]'}"
+							style="left: {rangePercent}%"
+						></div>
+					</div>
+					<div class="flex items-center justify-between text-[11px] text-[#8e8e93] tabular-nums">
+						<span>Low ${formatPrice(ictBias.rangeLow)}</span>
+						<span class="font-medium text-[#ffd60a]">EQ ${formatPrice(ictBias.eqLevel)}</span>
+						<span>High ${formatPrice(ictBias.rangeHigh)}</span>
+					</div>
+				</div>
+
+				<div class="divide-y divide-white/[0.06] rounded-2xl bg-[#141416] px-4 text-[13px]">
+					<div class="flex items-center justify-between py-2.5">
+						<span class="text-[#98989d]">Target likuiditas</span>
+						<span class="font-medium text-white">{ictBias.drawOnLiquidity}</span>
+					</div>
+					<div class="flex items-center justify-between py-2.5">
+						<span class="text-[#98989d]">Daily (PDL - PDH)</span>
+						<span class="font-medium text-[#64d2ff] tabular-nums">
+							{marketStore.levels.pdl ? `$${formatPrice(marketStore.levels.pdl)}` : '-'} s/d
+							{marketStore.levels.pdh ? `$${formatPrice(marketStore.levels.pdh)}` : '-'}
 						</span>
 					</div>
-
-					<div
-						class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2 font-mono text-[11px] text-zinc-300"
-					>
-						<div class="flex items-center gap-2">
-							<span class="text-[9px] font-semibold tracking-wider text-zinc-500 uppercase">
-								Moving Averages:
-							</span>
-							{#if marketStore.indicators?.latest?.ema20 && marketStore.indicators?.latest?.ema50 && marketStore.indicators?.latest?.ema200}
-								{@const e20 = marketStore.indicators.latest.ema20}
-								{@const e50 = marketStore.indicators.latest.ema50}
-								{@const e200 = marketStore.indicators.latest.ema200}
-								{@const isBullish = e20 > e50 && e50 > e200}
-								{@const isBearish = e20 < e50 && e50 < e200}
-								<span
-									class="rounded px-1.5 py-0.5 text-[9px] font-semibold {isBullish
-										? 'border border-emerald-800/60 bg-emerald-950/80 text-emerald-400'
-										: isBearish
-											? 'border border-rose-800/60 bg-rose-950/80 text-rose-400'
-											: 'border border-zinc-700/60 bg-zinc-800 text-zinc-300'}"
-								>
-									{isBullish
-										? 'BULLISH ALIGNMENT'
-										: isBearish
-											? 'BEARISH ALIGNMENT'
-											: 'MIXED / CONSOLIDATING'}
-								</span>
-							{/if}
-						</div>
-
-						<div class="flex flex-wrap items-center gap-3 text-[10px] sm:gap-4">
-							{#if marketStore.indicators?.latest?.ema20}
-								<div class="flex items-center gap-1.5">
-									<span class="inline-block h-2 w-2 rounded-full bg-sky-400"></span>
-									<span class="text-zinc-400">EMA20:</span>
-									<span class="font-semibold text-sky-400">
-										${formatPrice(marketStore.indicators.latest.ema20)}
-									</span>
-								</div>
-							{/if}
-							{#if marketStore.indicators?.latest?.ema50}
-								<div class="flex items-center gap-1.5">
-									<span class="inline-block h-2 w-2 rounded-full bg-amber-400"></span>
-									<span class="text-zinc-400">EMA50:</span>
-									<span class="font-semibold text-amber-400">
-										${formatPrice(marketStore.indicators.latest.ema50)}
-									</span>
-								</div>
-							{/if}
-							{#if marketStore.indicators?.latest?.ema200}
-								<div class="flex items-center gap-1.5">
-									<span class="inline-block h-2 w-2 rounded-full bg-violet-400"></span>
-									<span class="text-zinc-400">EMA200:</span>
-									<span class="font-semibold text-violet-400">
-										${formatPrice(marketStore.indicators.latest.ema200)}
-									</span>
-								</div>
-							{/if}
-						</div>
+					<div class="flex items-center justify-between py-2.5">
+						<span class="text-[#98989d]">Weekly (PWL - PWH)</span>
+						<span class="font-medium text-[#bf5af2] tabular-nums">
+							{marketStore.levels.pwl ? `$${formatPrice(marketStore.levels.pwl)}` : '-'} s/d
+							{marketStore.levels.pwh ? `$${formatPrice(marketStore.levels.pwh)}` : '-'}
+						</span>
 					</div>
-
-					<div class="grid grid-cols-2 gap-2 pt-0.5 font-mono text-[11px] sm:grid-cols-4">
-						<div
-							class="flex flex-col gap-1 rounded-lg border border-zinc-800 bg-zinc-950/60 p-2 sm:p-2.5"
-						>
-							<div class="flex items-center justify-between">
-								<span class="text-[10px] tracking-wider text-zinc-500 uppercase">RSI (14)</span>
-								<span
-									class="font-bold {marketStore.indicators?.latest?.rsi &&
-									marketStore.indicators.latest.rsi > 70
-										? 'text-rose-400'
-										: marketStore.indicators?.latest?.rsi && marketStore.indicators.latest.rsi < 30
-											? 'text-emerald-400'
-											: 'text-indigo-300'}"
-								>
-									{marketStore.indicators?.latest?.rsi?.toFixed(1) ?? 'N/A'}
-								</span>
-							</div>
-							<div class="relative mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-								<div class="absolute top-0 right-[30%] bottom-0 left-[30%] bg-zinc-700/50"></div>
-								{#if marketStore.indicators?.latest?.rsi}
-									<div
-										class="h-full rounded-full transition-all duration-300 {marketStore.indicators
-											.latest.rsi > 70
-											? 'bg-rose-500'
-											: marketStore.indicators.latest.rsi < 30
-												? 'bg-emerald-500'
-												: 'bg-indigo-400'}"
-										style="width: {Math.min(100, Math.max(0, marketStore.indicators.latest.rsi))}%"
-									></div>
-								{/if}
-							</div>
-							<div class="flex justify-between text-[9px] text-zinc-500">
-								<span>30 OS</span>
-								<span class="font-semibold text-zinc-400">
-									{marketStore.indicators?.latest?.rsi && marketStore.indicators.latest.rsi > 70
-										? 'OVERBOUGHT'
-										: marketStore.indicators?.latest?.rsi && marketStore.indicators.latest.rsi < 30
-											? 'OVERSOLD'
-											: 'NEUTRAL'}
-								</span>
-								<span>70 OB</span>
-							</div>
-						</div>
-
-						<div
-							class="flex flex-col justify-between rounded-lg border border-zinc-800 bg-zinc-950/60 p-2 sm:p-2.5"
-						>
-							<span class="text-[10px] tracking-wider text-zinc-500 uppercase">ATR (14)</span>
-							<div class="font-mono text-sm font-semibold text-zinc-100">
-								${formatPrice(marketStore.indicators?.latest?.atr)}
-							</div>
-							<span class="text-[9px] text-zinc-500">Expected Candle Range</span>
-						</div>
-
-						<div
-							class="flex flex-col justify-between rounded-lg border border-zinc-800 bg-zinc-950/60 p-2 sm:p-2.5"
-						>
-							<span class="text-[10px] tracking-wider text-zinc-500 uppercase">MACD Hist</span>
-							<div
-								class="font-mono text-sm font-semibold {marketStore.indicators?.latest?.macd &&
-								marketStore.indicators.latest.macd.histogram >= 0
-									? 'text-emerald-400'
-									: 'text-rose-400'}"
-							>
-								{marketStore.indicators?.latest?.macd
-									? (marketStore.indicators.latest.macd.histogram >= 0 ? '+' : '') +
-										marketStore.indicators.latest.macd.histogram.toFixed(2)
-									: 'N/A'}
-							</div>
-							<span
-								class="text-[9px] {marketStore.indicators?.latest?.macd &&
-								marketStore.indicators.latest.macd.histogram >= 0
-									? 'text-emerald-500/80'
-									: 'text-rose-500/80'}"
-							>
-								{marketStore.indicators?.latest?.macd &&
-								marketStore.indicators.latest.macd.histogram >= 0
-									? 'Bullish Momentum'
-									: 'Bearish Momentum'}
-							</span>
-						</div>
-
-						<div
-							class="flex flex-col justify-between rounded-lg border border-zinc-800 bg-zinc-950/60 p-2 sm:p-2.5"
-						>
-							<span class="text-[10px] tracking-wider text-zinc-500 uppercase"
-								>Relative Vol (RVol)</span
-							>
-							<div
-								class="font-mono text-sm font-semibold {marketStore.indicators?.latest?.rvol &&
-								marketStore.indicators.latest.rvol > 1.2
-									? 'text-amber-400'
-									: 'text-zinc-100'}"
-							>
-								{marketStore.indicators?.latest?.rvol
-									? `${marketStore.indicators.latest.rvol}x`
-									: 'N/A'}
-							</div>
-							<span class="text-[9px] text-zinc-500">vs 20-period SMA</span>
-						</div>
+					<div class="flex items-center justify-between py-2.5">
+						<span class="text-[#98989d]">Order Block terdekat</span>
+						<span class="font-medium text-[#d1d1d6] tabular-nums">
+							{#if nearestOb.bull}
+								OB+ ${formatPrice(nearestOb.bull.midpoint)}
+							{:else if nearestOb.bear}
+								OB- ${formatPrice(nearestOb.bear.midpoint)}
+							{:else}
+								Tidak ada
+							{/if}
+						</span>
 					</div>
-
-					<div
-						class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2 font-mono text-[11px] text-zinc-300"
-					>
-						<div class="flex flex-wrap items-center gap-2">
-							<span class="text-[9px] font-semibold tracking-wider text-zinc-500 uppercase">
-								Structure:
-							</span>
-							<span
-								class="font-bold {marketStore.indicators?.structure.bias === 'BULLISH'
-									? 'text-emerald-400'
-									: marketStore.indicators?.structure.bias === 'BEARISH'
-										? 'text-rose-400'
-										: 'text-amber-400'}"
-							>
-								{marketStore.indicators?.structure.structureLabel ?? 'Analyzing'}
-							</span>
-							{#if marketStore.indicators?.structure.event}
-								<span
-									class="rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wide {marketStore
-										.indicators.structure.event.direction === 'BULLISH'
-										? 'border border-emerald-800/90 bg-emerald-950/90 text-emerald-400 shadow-xs'
-										: 'border border-rose-800/90 bg-rose-950/90 text-rose-400 shadow-xs'}"
-									title={marketStore.indicators.structure.event.description}
-								>
-									{marketStore.indicators.structure.event.label}
-								</span>
-							{/if}
-						</div>
-
-						<div class="flex items-center gap-3 text-[10px] sm:gap-4">
-							{#if marketStore.indicators?.structure.nearestSupport}
-								<div class="flex items-center gap-1">
-									<span class="text-zinc-500">Support:</span>
-									<span class="font-semibold text-emerald-400">
-										${formatPrice(marketStore.indicators.structure.nearestSupport)}
-									</span>
-								</div>
-							{/if}
-							{#if marketStore.indicators?.structure.nearestResistance}
-								<div class="flex items-center gap-1">
-									<span class="text-zinc-500">Resistance:</span>
-									<span class="font-semibold text-rose-400">
-										${formatPrice(marketStore.indicators.structure.nearestResistance)}
-									</span>
-								</div>
-							{/if}
-						</div>
-					</div>
-				</CardContent>
-			</Card>
-
-			<SignalReasons signal={marketStore.signal} derivatives={marketStore.derivatives} />
+				</div>
+			{:else}
+				<p class="rounded-2xl bg-[#141416] px-4 py-6 text-center text-[13px] text-[#8e8e93]">
+					Menghitung rentang harga 60 candle terakhir...
+				</p>
+			{/if}
 		</div>
-	</div>
+
+		<!-- Order Flow & Liquidity Card -->
+		<div class="lg:col-span-6">
+			<InstitutionalAlphaCard institutional={marketStore.signal?.institutional} />
+		</div>
+	</section>
+
+	<!-- 4. Reasons, Risks & Market Context -->
+	<SignalReasons signal={marketStore.signal} derivatives={marketStore.derivatives} />
+
+	<!-- 5. Key Technical Numbers (Clean 4-tile summary) -->
+	<section class="flex flex-col gap-3 rounded-[20px] border border-white/[0.06] bg-[#1c1c1e] p-5">
+		<div class="flex flex-wrap items-baseline justify-between gap-2">
+			<h2 class="text-[15px] font-semibold text-white">Ringkasan indikator</h2>
+			<span class="text-[12px] font-medium {emaStatus.color}">EMA: {emaStatus.label}</span>
+		</div>
+
+		<div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+			<div class="rounded-2xl bg-[#141416] p-3.5">
+				<div class="text-[12px] text-[#8e8e93]">RSI (14)</div>
+				<div
+					class="mt-1 text-[20px] font-semibold tabular-nums {rsiValue && rsiValue > 70
+						? 'text-[#ff453a]'
+						: rsiValue && rsiValue < 30
+							? 'text-[#30d158]'
+							: 'text-white'}"
+				>
+					{rsiValue !== null ? rsiValue.toFixed(1) : '-'}
+				</div>
+				<div class="mt-0.5 text-[11px] text-[#8e8e93]">
+					{rsiValue && rsiValue > 70
+						? 'Jenuh beli'
+						: rsiValue && rsiValue < 30
+							? 'Jenuh jual'
+							: 'Normal'}
+				</div>
+			</div>
+
+			<div class="rounded-2xl bg-[#141416] p-3.5">
+				<div class="text-[12px] text-[#8e8e93]">Volume relatif</div>
+				<div
+					class="mt-1 text-[20px] font-semibold tabular-nums {rvolValue && rvolValue >= 1.2
+						? 'text-[#ffd60a]'
+						: 'text-white'}"
+				>
+					{rvolValue !== null ? `${rvolValue}x` : '-'}
+				</div>
+				<div class="mt-0.5 text-[11px] text-[#8e8e93]">
+					{rvolValue && rvolValue >= 1.2
+						? 'Di atas rata-rata'
+						: rvolValue && rvolValue < 0.7
+							? 'Sepi'
+							: 'Rata-rata'}
+				</div>
+			</div>
+
+			<div class="rounded-2xl bg-[#141416] p-3.5">
+				<div class="text-[12px] text-[#8e8e93]">ATR (14)</div>
+				<div class="mt-1 text-[20px] font-semibold text-white tabular-nums">
+					{atrValue !== null ? `$${formatPrice(atrValue)}` : '-'}
+				</div>
+				<div class="mt-0.5 text-[11px] text-[#8e8e93]">Gerak rata-rata</div>
+			</div>
+
+			<div class="rounded-2xl bg-[#141416] p-3.5">
+				<div class="text-[12px] text-[#8e8e93]">Struktur</div>
+				<div
+					class="mt-1 text-[16px] font-semibold {marketStore.indicators?.structure.bias ===
+					'BULLISH'
+						? 'text-[#30d158]'
+						: marketStore.indicators?.structure.bias === 'BEARISH'
+							? 'text-[#ff453a]'
+							: 'text-[#ffd60a]'}"
+				>
+					{marketStore.indicators?.structure.bias === 'BULLISH'
+						? 'Naik'
+						: marketStore.indicators?.structure.bias === 'BEARISH'
+							? 'Turun'
+							: 'Datar'}
+				</div>
+				<div class="mt-0.5 text-[11px] text-[#8e8e93]">
+					{marketStore.indicators?.structure.event?.label ?? 'Belum ada BOS/CHoCH'}
+				</div>
+			</div>
+		</div>
+	</section>
 </div>

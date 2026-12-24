@@ -1,17 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { formatPrice } from '$lib/utils';
-	import {
-		Calculator,
-		X,
-		ShieldCheck,
-		AlertTriangle,
-		TrendingUp,
-		TrendingDown,
-		Copy,
-		Check,
-		DollarSign
-	} from 'lucide-svelte';
+	import { X, ShieldCheck, AlertTriangle, Copy, Check } from 'lucide-svelte';
 
 	let {
 		isOpen = $bindable(false),
@@ -65,7 +55,7 @@
 		savePreferences();
 	}
 
-	// Calculations
+	let coinLabel = $derived(symbol.replace('USDT', ''));
 	let riskAmountUsd = $derived(accountEquity * (riskPercent / 100));
 	let stopDistanceUsd = $derived(Math.abs(entry - stopLoss));
 	let stopDistancePercent = $derived(entry > 0 ? (stopDistanceUsd / entry) * 100 : 0);
@@ -80,9 +70,28 @@
 	let targetProfitUsd = $derived(positionQtyCoin * targetDistanceUsd);
 	let calculatedRr = $derived(stopDistanceUsd > 0 ? targetDistanceUsd / stopDistanceUsd : 0);
 
+	let leverageStatus = $derived(
+		effectiveLeverage <= 3
+			? {
+					label: 'Aman untuk swing',
+					detail: 'Leverage rendah dan ruang napas lebih longgar.',
+					tone: 'bg-[#30d158]/12 text-[#30d158]'
+				}
+			: effectiveLeverage <= 8
+				? {
+						label: 'Moderat (intraday)',
+						detail: 'Pastikan Stop Loss terpasang di exchange.',
+						tone: 'bg-[#ffd60a]/12 text-[#ffd60a]'
+					}
+				: {
+						label: 'Leverage tinggi',
+						detail: 'Rawan tersapu likuidasi saat volatilitas naik.',
+						tone: 'bg-[#ff453a]/12 text-[#ff453a]'
+					}
+	);
+
 	function copyPositionSize() {
-		const text = positionQtyCoin.toFixed(4);
-		navigator.clipboard.writeText(text);
+		navigator.clipboard.writeText(positionQtyCoin.toFixed(4));
 		copied = true;
 		setTimeout(() => (copied = false), 2000);
 	}
@@ -90,7 +99,7 @@
 
 {#if isOpen}
 	<div
-		class="animate-in fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+		class="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 sm:items-center sm:p-4"
 		onclick={(e) => {
 			if (e.target === e.currentTarget) isOpen = false;
 		}}
@@ -100,85 +109,119 @@
 		role="dialog"
 		tabindex="-1"
 		aria-modal="true"
+		aria-label="Hitung ukuran posisi"
 	>
 		<div
-			class="flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 text-xs text-zinc-200 shadow-2xl"
+			class="flex w-full max-w-md flex-col overflow-hidden rounded-t-[24px] border border-white/[0.1] bg-[#1c1c1e] text-[#f5f5f7] shadow-2xl sm:rounded-[24px]"
 		>
-			<!-- Modal Header -->
-			<div
-				class="flex items-center justify-between border-b border-zinc-800 bg-zinc-900/60 px-5 py-4"
-			>
-				<div class="flex items-center gap-2.5">
-					<div
-						class="flex h-8 w-8 items-center justify-center rounded-lg border border-sky-500/30 bg-sky-500/15 text-sky-400"
-					>
-						<Calculator class="h-4 w-4" />
+			<!-- Header -->
+			<div class="flex items-center justify-between px-5 pt-5 pb-3">
+				<div>
+					<div class="flex items-center gap-2">
+						<h3 class="text-[18px] font-bold tracking-tight text-white">Hitung posisi</h3>
+						<span
+							class="rounded-full px-2 py-0.5 text-[11px] font-semibold {direction === 'LONG'
+								? 'bg-[#30d158]/15 text-[#30d158]'
+								: 'bg-[#ff453a]/15 text-[#ff453a]'}"
+						>
+							{direction}
+						</span>
 					</div>
-					<div>
-						<div class="flex items-center gap-2">
-							<h3 class="font-mono text-sm font-bold text-zinc-100">POSITION SIZE CALCULATOR</h3>
-							<span
-								class="py-0.2 rounded px-1.5 font-mono text-[9px] font-bold {direction === 'LONG'
-									? 'border border-emerald-800 bg-emerald-950 text-emerald-400'
-									: 'border border-rose-800 bg-rose-950 text-rose-400'}"
-							>
-								{direction}
-							</span>
-						</div>
-						<p class="mt-0.5 font-mono text-[10px] text-zinc-400">
-							Asymmetric risk sizing for {symbol}
-						</p>
-					</div>
+					<p class="mt-0.5 text-[12px] text-[#8e8e93]">{symbol}</p>
 				</div>
 
 				<button
+					type="button"
 					onclick={() => (isOpen = false)}
-					class="cursor-pointer rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-white"
+					class="flex h-8 w-8 items-center justify-center rounded-full bg-[#2c2c2e] text-[#98989d] transition-colors hover:bg-[#3a3a3c] hover:text-white focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none"
+					aria-label="Tutup kalkulator posisi"
 				>
-					<X class="h-4 w-4" />
+					<X class="h-4 w-4" aria-hidden="true" />
 				</button>
 			</div>
 
-			<!-- Modal Body -->
-			<div class="flex max-h-[75vh] flex-col gap-4 overflow-y-auto p-5">
-				<!-- Input Grid: Account Equity & Risk % -->
-				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-					<!-- Account Equity -->
-					<div class="flex flex-col gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
-						<span class="font-mono text-[10px] font-semibold text-zinc-400 uppercase"
-							>Account Equity ($)</span
-						>
-						<div class="relative mt-0.5 flex items-center">
-							<DollarSign class="absolute left-2.5 h-3.5 w-3.5 text-zinc-500" />
-							<input
-								type="number"
-								value={accountEquity}
-								oninput={handleEquityChange}
-								min="10"
-								step="100"
-								class="w-full rounded-lg border border-zinc-800 bg-zinc-950 py-1.5 pr-3 pl-8 font-mono text-sm font-bold text-zinc-100 focus:border-zinc-700 focus:outline-none"
-							/>
+			<!-- Body -->
+			<div class="flex max-h-[75dvh] flex-col gap-4 overflow-y-auto px-5 pb-5">
+				<!-- Primary Result Hero -->
+				<div class="flex flex-col gap-3 rounded-2xl bg-[#141416] p-4">
+					<div class="flex items-start justify-between gap-2">
+						<div>
+							<div class="text-[12px] text-[#8e8e93]">Ukuran posisi yang disarankan</div>
+							<div class="mt-1 text-[28px] leading-tight font-bold text-white tabular-nums">
+								${positionSizeUsd.toLocaleString(undefined, {
+									minimumFractionDigits: 2,
+									maximumFractionDigits: 2
+								})}
+							</div>
+							<div class="mt-0.5 text-[13px] font-medium text-[#64d2ff] tabular-nums">
+								{positionQtyCoin.toFixed(4)}
+								{coinLabel}
+							</div>
 						</div>
+
+						<button
+							type="button"
+							onclick={copyPositionSize}
+							class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#2c2c2e] px-3 py-1.5 text-[12px] font-medium text-[#f5f5f7] transition-colors hover:bg-[#3a3a3c]"
+						>
+							{#if copied}
+								<Check class="h-3.5 w-3.5 text-[#30d158]" aria-hidden="true" />
+								<span class="text-[#30d158]">Tersalin</span>
+							{:else}
+								<Copy class="h-3.5 w-3.5" aria-hidden="true" />
+								<span>Salin qty</span>
+							{/if}
+						</button>
 					</div>
 
-					<!-- Risk Percentage -->
-					<div class="flex flex-col gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
-						<div class="flex items-center justify-between">
-							<span class="font-mono text-[10px] font-semibold text-zinc-400 uppercase"
-								>Risk per Trade</span
-							>
-							<span class="font-mono text-[11px] font-bold text-amber-400"
-								>{riskPercent}% (${riskAmountUsd.toFixed(1)})</span
-							>
+					<div
+						class="grid grid-cols-2 divide-x divide-white/[0.06] border-t border-white/[0.06] pt-3"
+					>
+						<div class="pr-3">
+							<div class="text-[11px] text-[#8e8e93]">Rugi maksimal (SL)</div>
+							<div class="mt-0.5 text-[14px] font-semibold text-[#ff453a] tabular-nums">
+								-${riskAmountUsd.toFixed(2)} ({riskPercent}%)
+							</div>
 						</div>
-						<div class="mt-1 grid grid-cols-4 gap-1 font-mono">
+						<div class="pl-3">
+							<div class="text-[11px] text-[#8e8e93]">Target untung (TP)</div>
+							<div class="mt-0.5 text-[14px] font-semibold text-[#30d158] tabular-nums">
+								+${targetProfitUsd.toFixed(2)} ({calculatedRr.toFixed(1)}R)
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<!-- Inputs -->
+				<div class="flex flex-col gap-3 rounded-2xl bg-[#141416] p-4">
+					<label class="flex items-center justify-between gap-3">
+						<span class="text-[13px] text-[#d1d1d6]">Modal akun (USD)</span>
+						<input
+							type="number"
+							value={accountEquity}
+							oninput={handleEquityChange}
+							min="10"
+							step="100"
+							class="w-32 rounded-xl border-0 bg-[#2c2c2e] px-3 py-1.5 text-right text-[14px] font-semibold text-white tabular-nums focus:ring-2 focus:ring-[#0a84ff] focus:outline-none"
+						/>
+					</label>
+
+					<div class="border-t border-white/[0.06] pt-3">
+						<div class="mb-2 flex items-center justify-between text-[13px]">
+							<span class="text-[#d1d1d6]">Risiko per trade</span>
+							<span class="font-semibold text-[#ffd60a] tabular-nums">
+								{riskPercent}% (${riskAmountUsd.toFixed(2)})
+							</span>
+						</div>
+						<div class="grid grid-cols-4 gap-1.5 rounded-xl bg-[#1c1c1e] p-1">
 							{#each [0.5, 1.0, 2.0, 3.0] as r (r)}
 								<button
+									type="button"
 									onclick={() => handleRiskChange(r)}
-									class="cursor-pointer rounded-md py-1 text-center text-[10px] font-bold transition-colors {riskPercent ===
+									class="rounded-lg py-1.5 text-[12px] font-semibold tabular-nums transition-colors {riskPercent ===
 									r
-										? 'bg-zinc-100 text-zinc-950'
-										: 'bg-zinc-800/80 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'}"
+										? 'bg-[#0a84ff] text-white'
+										: 'text-[#98989d] hover:bg-white/[0.06] hover:text-white'}"
 								>
 									{r}%
 								</button>
@@ -187,136 +230,51 @@
 					</div>
 				</div>
 
-				<!-- Execution Levels Reference -->
-				<div class="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3.5 font-mono text-[11px]">
-					<div class="mb-2 text-[10px] font-semibold text-zinc-400 uppercase">
-						Active Setup Parameters
+				<!-- Active Levels -->
+				<div class="divide-y divide-white/[0.06] rounded-2xl bg-[#141416] px-4 text-[13px]">
+					<div class="flex items-center justify-between py-2.5">
+						<span class="text-[#98989d]">Harga masuk</span>
+						<span class="font-medium text-white tabular-nums">${formatPrice(entry)}</span>
 					</div>
-					<div class="grid grid-cols-3 gap-2">
-						<div class="flex flex-col">
-							<span class="text-[10px] text-zinc-400">Entry</span>
-							<span class="mt-0.5 text-xs font-bold text-zinc-100">${formatPrice(entry)}</span>
-						</div>
-						<div class="flex flex-col">
-							<span class="text-[10px] text-zinc-400">Stop Loss</span>
-							<span class="mt-0.5 text-xs font-bold text-rose-400">${formatPrice(stopLoss)}</span>
-							<span class="text-[9px] text-rose-500/80">-{stopDistancePercent.toFixed(2)}%</span>
-						</div>
-						<div class="flex flex-col">
-							<span class="text-[10px] text-zinc-400">Take Profit</span>
-							<span class="mt-0.5 text-xs font-bold text-emerald-400"
-								>${formatPrice(takeProfit)}</span
-							>
-							<span class="text-[9px] text-emerald-500/80">+{calculatedRr.toFixed(2)}R</span>
-						</div>
+					<div class="flex items-center justify-between py-2.5">
+						<span class="text-[#98989d]">Stop Loss</span>
+						<span class="font-medium text-[#ff453a] tabular-nums">
+							${formatPrice(stopLoss)} (-{stopDistancePercent.toFixed(2)}%)
+						</span>
+					</div>
+					<div class="flex items-center justify-between py-2.5">
+						<span class="text-[#98989d]">Take Profit</span>
+						<span class="font-medium text-[#30d158] tabular-nums">
+							${formatPrice(takeProfit)} (+{calculatedRr.toFixed(2)}R)
+						</span>
 					</div>
 				</div>
 
-				<!-- Calculated Sizing Results (Hero Card) -->
-				<div class="rounded-xl border border-sky-900/40 bg-sky-950/20 p-4 font-mono text-xs">
-					<div class="mb-2 flex items-center justify-between text-zinc-300">
-						<span class="text-[10px] font-semibold tracking-wider text-sky-400 uppercase"
-							>Recommended Position Sizing</span
-						>
-						<button
-							onclick={copyPositionSize}
-							class="flex cursor-pointer items-center gap-1 rounded bg-zinc-800/80 px-2 py-1 text-[10px] text-zinc-300 transition-colors hover:bg-zinc-700 hover:text-white"
-						>
-							{#if copied}
-								<Check class="h-3 w-3 text-emerald-400" />
-								<span class="text-emerald-400">Copied</span>
-							{:else}
-								<Copy class="h-3 w-3" />
-								<span>Copy Qty</span>
-							{/if}
-						</button>
-					</div>
-
-					<div class="mt-3 grid grid-cols-2 gap-3">
-						<div>
-							<div class="text-[10px] text-zinc-400">Position Value ($)</div>
-							<div class="mt-0.5 font-mono text-lg font-bold text-zinc-100">
-								${positionSizeUsd.toLocaleString(undefined, {
-									minimumFractionDigits: 2,
-									maximumFractionDigits: 2
-								})}
-							</div>
-						</div>
-						<div>
-							<div class="text-[10px] text-zinc-400">Quantity ({symbol.replace('USDT', '')})</div>
-							<div class="mt-0.5 font-mono text-lg font-bold text-sky-400">
-								{positionQtyCoin.toFixed(4)}
-							</div>
-						</div>
-					</div>
-
-					<!-- Risk & Reward Dollar Projections -->
-					<div class="mt-4 grid grid-cols-2 gap-3 border-t border-sky-900/40 pt-3">
-						<div class="flex items-center gap-2">
-							<TrendingDown class="h-4 w-4 shrink-0 text-rose-400" />
-							<div>
-								<div class="text-[9px] text-zinc-400 uppercase">Max Loss (SL)</div>
-								<div class="text-xs font-bold text-rose-400">
-									-${riskAmountUsd.toFixed(2)} (-{riskPercent}%)
-								</div>
-							</div>
-						</div>
-
-						<div class="flex items-center gap-2">
-							<TrendingUp class="h-4 w-4 shrink-0 text-emerald-400" />
-							<div>
-								<div class="text-[9px] text-zinc-400 uppercase">Target Gain (TP)</div>
-								<div class="text-xs font-bold text-emerald-400">
-									+${targetProfitUsd.toFixed(2)} (+{(riskPercent * calculatedRr).toFixed(1)}%)
-								</div>
-							</div>
-						</div>
-					</div>
-				</div>
-
-				<!-- Leverage Safety Recommendation -->
-				<div
-					class="flex items-center justify-between rounded-xl border p-3 font-mono text-xs {effectiveLeverage <=
-					3
-						? 'border-emerald-900/60 bg-emerald-950/20 text-emerald-300'
-						: effectiveLeverage <= 8
-							? 'border-amber-900/60 bg-amber-950/20 text-amber-300'
-							: 'border-rose-900/60 bg-rose-950/20 text-rose-300'}"
-				>
-					<div class="flex items-center gap-2">
-						{#if effectiveLeverage <= 3}
-							<ShieldCheck class="h-4 w-4 text-emerald-400" />
-						{:else}
-							<AlertTriangle class="h-4 w-4 text-amber-400" />
-						{/if}
-						<div>
-							<div class="text-[11px] font-bold">
-								Effective Leverage: {effectiveLeverage.toFixed(1)}x
-							</div>
-							<div class="text-[9px] opacity-80">
-								{#if effectiveLeverage <= 3}
-									Swing Safe & Conservative (Recommended for holding > 1 day)
-								{:else if effectiveLeverage <= 8}
-									Moderate Intraday Leverage (Strict stop loss discipline required)
-								{:else}
-									High Leverage Warning: Risk of liquidation before SL if volatility spikes!
-								{/if}
-							</div>
-						</div>
+				<!-- Leverage Feedback -->
+				<div class="flex items-start gap-2.5 rounded-2xl p-3.5 {leverageStatus.tone}">
+					{#if effectiveLeverage <= 3}
+						<ShieldCheck class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+					{:else}
+						<AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+					{/if}
+					<div class="text-[12px] leading-snug">
+						<span class="font-semibold">
+							Leverage efektif {effectiveLeverage.toFixed(1)}x ({leverageStatus.label}).
+						</span>
+						<span class="opacity-85"> {leverageStatus.detail}</span>
 					</div>
 				</div>
 			</div>
 
-			<!-- Modal Footer -->
-			<div
-				class="flex items-center justify-between border-t border-zinc-800 bg-zinc-950 px-5 py-3 font-mono text-[10px] text-zinc-500"
-			>
-				<span>Rule: Never risk > 2% equity on a single setup</span>
+			<!-- Footer -->
+			<div class="flex items-center justify-between border-t border-white/[0.06] px-5 py-3.5">
+				<span class="text-[11px] text-[#8e8e93]">Disarankan maksimal 1% sampai 2% per posisi</span>
 				<button
+					type="button"
 					onclick={() => (isOpen = false)}
-					class="cursor-pointer rounded-lg bg-zinc-800 px-3 py-1.5 text-zinc-200 transition-colors hover:bg-zinc-700 hover:text-white"
+					class="rounded-full bg-[#0a84ff] px-4 py-1.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#0071e3]"
 				>
-					Done
+					Selesai
 				</button>
 			</div>
 		</div>
