@@ -129,6 +129,35 @@ function computePositionTp(drawing: ChartDrawing): {
 	return { slPrice, tpPrice: entry - risk * rr, rr };
 }
 
+class ZoneFillRenderer implements IPrimitivePaneRenderer {
+	private fvgZones: ResolvedZone[] = [];
+	private obZones: ResolvedZone[] = [];
+
+	update(fvgZones: ResolvedZone[], obZones: ResolvedZone[]) {
+		this.fvgZones = fvgZones;
+		this.obZones = obZones;
+	}
+
+	draw(target: Parameters<IPrimitivePaneRenderer['draw']>[0]) {
+		if (this.fvgZones.length === 0 && this.obZones.length === 0) return;
+
+		target.useMediaCoordinateSpace(({ context, mediaSize }) => {
+			context.save();
+			for (const z of [...this.obZones, ...this.fvgZones]) {
+				const left = Math.max(0, Math.min(z.x1, z.x2));
+				const right = Math.min(mediaSize.width, Math.max(z.x1, z.x2));
+				const w = right - left;
+				if (w <= 2) continue;
+				const top = Math.min(z.yTop, z.yBot);
+				const h = Math.max(2, Math.abs(z.yBot - z.yTop));
+				context.fillStyle = z.fill;
+				context.fillRect(left, top, w, h);
+			}
+			context.restore();
+		});
+	}
+}
+
 class OverlayPaneRenderer implements IPrimitivePaneRenderer {
 	private fvgZones: ResolvedZone[] = [];
 	private obZones: ResolvedZone[] = [];
@@ -151,13 +180,13 @@ class OverlayPaneRenderer implements IPrimitivePaneRenderer {
 		target.useMediaCoordinateSpace(({ context, mediaSize }) => {
 			context.save();
 			context.font =
-				'10px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif';
+				'600 10px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif';
 
 			for (const z of this.obZones) {
-				this.drawZone(context, z, mediaSize.width);
+				this.drawZoneOutlineAndLabel(context, z, mediaSize.width);
 			}
 			for (const z of this.fvgZones) {
-				this.drawZone(context, z, mediaSize.width);
+				this.drawZoneOutlineAndLabel(context, z, mediaSize.width);
 			}
 
 			if (this.showDrawings) {
@@ -170,16 +199,17 @@ class OverlayPaneRenderer implements IPrimitivePaneRenderer {
 		});
 	}
 
-	private drawZone(ctx: CanvasRenderingContext2D, z: ResolvedZone, canvasWidth: number) {
+	private drawZoneOutlineAndLabel(
+		ctx: CanvasRenderingContext2D,
+		z: ResolvedZone,
+		canvasWidth: number
+	) {
 		const left = Math.max(0, Math.min(z.x1, z.x2));
 		const right = Math.min(canvasWidth, Math.max(z.x1, z.x2));
 		const w = right - left;
 		const top = Math.min(z.yTop, z.yBot);
 		const h = Math.max(2, Math.abs(z.yBot - z.yTop));
 		if (w <= 2) return;
-
-		ctx.fillStyle = z.fill;
-		ctx.fillRect(left, top, w, h);
 
 		ctx.strokeStyle = z.border;
 		ctx.lineWidth = 1;
@@ -193,10 +223,15 @@ class OverlayPaneRenderer implements IPrimitivePaneRenderer {
 		ctx.stroke();
 		ctx.setLineDash([]);
 
-		if (w > 34) {
+		if (w > 38) {
+			// Pill backing keeps FVG/OB labels legible even when crossing bright candles.
+			const tw = ctx.measureText(z.label).width + 8;
+			const lx = left + 4;
+			const ly = h >= 16 ? top + 2 : top - 15;
+			ctx.fillStyle = 'rgba(11, 11, 13, 0.82)';
+			ctx.fillRect(lx, ly, tw, 13);
 			ctx.fillStyle = z.labelColor;
-			const textY = h >= 14 ? top + 11 : top - 3;
-			ctx.fillText(z.label, left + 5, textY);
+			ctx.fillText(z.label, lx + 4, ly + 10);
 		}
 	}
 
@@ -417,6 +452,22 @@ class OverlayPaneRenderer implements IPrimitivePaneRenderer {
 	}
 }
 
+class ZoneFillPaneView implements IPrimitivePaneView {
+	private rendererInstance = new ZoneFillRenderer();
+
+	update(fvgZones: ResolvedZone[], obZones: ResolvedZone[]) {
+		this.rendererInstance.update(fvgZones, obZones);
+	}
+
+	zOrder(): PrimitivePaneViewZOrder {
+		return 'bottom';
+	}
+
+	renderer(): IPrimitivePaneRenderer {
+		return this.rendererInstance;
+	}
+}
+
 class OverlayPaneView implements IPrimitivePaneView {
 	private rendererInstance = new OverlayPaneRenderer();
 
@@ -430,7 +481,7 @@ class OverlayPaneView implements IPrimitivePaneView {
 	}
 
 	zOrder(): PrimitivePaneViewZOrder {
-		return 'normal';
+		return 'top';
 	}
 
 	renderer(): IPrimitivePaneRenderer {
@@ -439,12 +490,13 @@ class OverlayPaneView implements IPrimitivePaneView {
 }
 
 /**
- * Renders unmitigated FVG/OB zones and interactive user drawings in native chart coordinates.
+ * Renders unmitigated FVG/OB zones (fill behind candles, borders/labels & drawings above candles).
  */
 export class ChartOverlaysPrimitive implements ISeriesPrimitive<Time> {
 	private chart: IChartApi | null = null;
 	private series: ISeriesApi<SeriesType, Time> | null = null;
 	private requestUpdateFn: (() => void) | null = null;
+	private fillView = new ZoneFillPaneView();
 	private view = new OverlayPaneView();
 
 	private fvgs: FvgZone[] = [];
@@ -562,6 +614,7 @@ export class ChartOverlaysPrimitive implements ISeriesPrimitive<Time> {
 
 	updateAllViews() {
 		if (!this.chart || !this.series) {
+			this.fillView.update([], []);
 			this.view.update([], [], [], false);
 			return;
 		}
@@ -569,6 +622,7 @@ export class ChartOverlaysPrimitive implements ISeriesPrimitive<Time> {
 		const timeScale = this.chart.timeScale();
 		const range = timeScale.getVisibleRange();
 		if (!range) {
+			this.fillView.update([], []);
 			this.view.update([], [], [], false);
 			return;
 		}
@@ -683,10 +737,11 @@ export class ChartOverlaysPrimitive implements ISeriesPrimitive<Time> {
 			}
 		}
 
+		this.fillView.update(resolvedFvgs, resolvedObs);
 		this.view.update(resolvedFvgs, resolvedObs, resolvedDrawings, this.showDrawings);
 	}
 
 	paneViews(): readonly IPrimitivePaneView[] {
-		return [this.view];
+		return [this.fillView, this.view];
 	}
 }

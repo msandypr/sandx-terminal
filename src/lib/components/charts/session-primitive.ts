@@ -51,10 +51,12 @@ const SESSION_DEFS = [
 class SessionPaneRenderer implements IPrimitivePaneRenderer {
 	private bands: SessionBand[] = [];
 	private showLabels = false;
+	private showBorders = true;
 
-	setBands(bands: SessionBand[], showLabels: boolean) {
+	setBands(bands: SessionBand[], showLabels: boolean, showBorders: boolean) {
 		this.bands = bands;
 		this.showLabels = showLabels;
+		this.showBorders = showBorders;
 	}
 
 	draw(target: Parameters<IPrimitivePaneRenderer['draw']>[0]) {
@@ -78,16 +80,16 @@ class SessionPaneRenderer implements IPrimitivePaneRenderer {
 				context.fillStyle = b.fill;
 				context.fillRect(left, 0, w, h);
 
-				context.strokeStyle = b.border;
-				context.lineWidth = 1;
-				context.setLineDash([3, 3]);
-				if (b.x1 >= 0 && b.x1 <= wCanvas) {
+				if (this.showBorders && b.x1 >= 0 && b.x1 <= wCanvas) {
+					context.strokeStyle = b.border;
+					context.lineWidth = 1;
+					context.setLineDash([3, 3]);
 					context.beginPath();
 					context.moveTo(b.x1, 0);
 					context.lineTo(b.x1, h);
 					context.stroke();
+					context.setLineDash([]);
 				}
-				context.setLineDash([]);
 
 				if (this.showLabels && w > 40 && b.x1 >= -10 && b.x1 < wCanvas - 40) {
 					const text = `${b.label} buka`;
@@ -109,8 +111,8 @@ class SessionPaneRenderer implements IPrimitivePaneRenderer {
 class SessionPaneView implements IPrimitivePaneView {
 	private rendererInstance = new SessionPaneRenderer();
 
-	update(bands: SessionBand[], showLabels: boolean) {
-		this.rendererInstance.setBands(bands, showLabels);
+	update(bands: SessionBand[], showLabels: boolean, showBorders: boolean) {
+		this.rendererInstance.setBands(bands, showLabels, showBorders);
 	}
 
 	zOrder(): PrimitivePaneViewZOrder {
@@ -196,41 +198,38 @@ export class SessionShadingPrimitive implements ISeriesPrimitive<Time> {
 
 	updateAllViews() {
 		if (!this.enabled || !this.chart || !this.series || this.candleSecs.length < 2) {
-			this.view.update([], false);
+			this.view.update([], false, false);
 			return;
 		}
 
 		// Session shading only makes sense on intraday timeframes <= 4h.
 		const intraday = ['1m', '3m', '5m', '15m', '30m', '1h', '4h'].includes(this.timeframe);
 		if (!intraday) {
-			this.view.update([], false);
+			this.view.update([], false, false);
 			return;
 		}
 
 		const timeScale = this.chart.timeScale();
 		const visibleRange = timeScale.getVisibleRange();
 		if (!visibleRange) {
-			this.view.update([], false);
+			this.view.update([], false, false);
 			return;
 		}
 
 		const fromSec = Number(visibleRange.from);
 		const toSec = Number(visibleRange.to);
 		if (Number.isNaN(fromSec) || Number.isNaN(toSec)) {
-			this.view.update([], false);
+			this.view.update([], false, false);
 			return;
 		}
 
 		const tfSec = TIMEFRAME_SECONDS[this.timeframe as Timeframe] ?? 3600;
-		// Extend end day slightly so active sessions past the last bar still shade accurately.
-		const lastSec = this.candleSecs[this.candleSecs.length - 1];
-		const rangeEndSec = Math.max(toSec, lastSec + 86400);
-
-		const startDayMs = Math.floor((fromSec * 1000) / 86400000) * 86400000;
-		const endDayMs = Math.ceil((rangeEndSec * 1000) / 86400000) * 86400000;
+		// Keep range bound to the visible viewport (plus 1 day buffer) so panning left never explodes dayCount.
+		const startDayMs = Math.floor(((fromSec - 86400) * 1000) / 86400000) * 86400000;
+		const endDayMs = Math.ceil(((toSec + 86400) * 1000) / 86400000) * 86400000;
 		const dayCount = Math.round((endDayMs - startDayMs) / 86400000);
-		if (dayCount > 25) {
-			this.view.update([], false);
+		if (dayCount > 90) {
+			this.view.update([], false, false);
 			return;
 		}
 
@@ -260,7 +259,7 @@ export class SessionShadingPrimitive implements ISeriesPrimitive<Time> {
 			}
 		}
 
-		this.view.update(bands, dayCount <= 10);
+		this.view.update(bands, dayCount <= 12, dayCount <= 35);
 	}
 
 	paneViews(): readonly IPrimitivePaneView[] {
