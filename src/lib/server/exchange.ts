@@ -43,11 +43,13 @@ async function fetchRemoteKlines(
 	symbol: string,
 	timeframe: Timeframe,
 	limit: number,
-	exchange: ExchangeId
+	exchange: ExchangeId,
+	endTime?: number
 ): Promise<Candle[]> {
 	if (exchange === 'bybit_perp') {
 		const interval = mapTimeframeToBybit(timeframe);
-		const url = `${BYBIT_API_BASE}/v5/market/kline?category=linear&symbol=${symbol}&interval=${interval}&limit=${limit}`;
+		const endParam = endTime ? `&end=${endTime - 1}` : '';
+		const url = `${BYBIT_API_BASE}/v5/market/kline?category=linear&symbol=${symbol}&interval=${interval}&limit=${limit}${endParam}`;
 		const res = await fetch(url);
 		if (!res.ok) throw new Error(`Bybit API error ${res.status}: ${res.statusText}`);
 
@@ -73,7 +75,8 @@ async function fetchRemoteKlines(
 	const base = exchange === 'binance_spot' ? BINANCE_SPOT_BASE : BINANCE_FAPI_BASE;
 	const path = exchange === 'binance_spot' ? '/api/v3/klines' : '/fapi/v1/klines';
 	const interval = mapTimeframeToBinance(timeframe);
-	const url = `${base}${path}?symbol=${symbol}&interval=${interval}&limit=${limit}`;
+	const endParam = endTime ? `&endTime=${endTime - 1}` : '';
+	const url = `${base}${path}?symbol=${symbol}&interval=${interval}&limit=${limit}${endParam}`;
 
 	const res = await fetch(url);
 	if (!res.ok) throw new Error(`Binance API error ${res.status}: ${res.statusText}`);
@@ -103,12 +106,13 @@ export async function fetchAndCacheKlines(
 	symbol: string = 'BTCUSDT',
 	timeframe: Timeframe = '1h',
 	limit: number = 500,
-	exchange: ExchangeId = 'binance_perp'
+	exchange: ExchangeId = 'binance_perp',
+	endTime?: number
 ): Promise<Candle[]> {
 	const safeSymbol = assertSymbol(symbol);
 
 	try {
-		const candles = await fetchRemoteKlines(safeSymbol, timeframe, limit, exchange);
+		const candles = await fetchRemoteKlines(safeSymbol, timeframe, limit, exchange, endTime);
 
 		try {
 			const db = getDb();

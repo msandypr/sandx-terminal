@@ -79,7 +79,7 @@ export const GET: RequestHandler = async ({ params, url }) => {
 		const htfCandles =
 			requestedTf === '1m' || requestedTf === '3m' || requestedTf === '5m' || requestedTf === '15m'
 				? c1h
-				: requestedTf === '30m' || requestedTf === '1h' || requestedTf === '2h'
+				: requestedTf === '30m' || requestedTf === '1h'
 					? c4h
 					: c1d;
 

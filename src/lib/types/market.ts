@@ -1,5 +1,13 @@
 export const VALID_EXCHANGES = ['binance_perp', 'binance_spot', 'bybit_perp'] as const;
 
+export const GOLD_SYMBOLS = ['XAUUSDT', 'PAXGUSDT', 'XAUTUSDT'] as const;
+
+export type GoldSymbol = (typeof GOLD_SYMBOLS)[number];
+
+export function isGoldSymbol(symbol: string): boolean {
+	return (GOLD_SYMBOLS as readonly string[]).includes(symbol.toUpperCase());
+}
+
 export type ExchangeId = (typeof VALID_EXCHANGES)[number];
 
 export const EXCHANGE_META: Record<
@@ -26,9 +34,7 @@ export const VALID_TIMEFRAMES = [
 	'15m',
 	'30m',
 	'1h',
-	'2h',
 	'4h',
-	'6h',
 	'12h',
 	'1d',
 	'3d',
@@ -46,9 +52,7 @@ export const TIMEFRAME_LABELS: Record<Timeframe, string> = {
 	'15m': '15m',
 	'30m': '30m',
 	'1h': '1h',
-	'2h': '2h',
 	'4h': '4h',
-	'6h': '6h',
 	'12h': '12h',
 	'1d': '1D',
 	'3d': '3D',
@@ -62,9 +66,7 @@ export const TIMEFRAME_SECONDS: Record<Timeframe, number> = {
 	'15m': 900,
 	'30m': 1800,
 	'1h': 3600,
-	'2h': 7200,
 	'4h': 14400,
-	'6h': 21600,
 	'12h': 43200,
 	'1d': 86400,
 	'3d': 259200,
@@ -90,9 +92,7 @@ const BYBIT_INTERVAL_MAP: Record<Timeframe, string> = {
 	'15m': '15',
 	'30m': '30',
 	'1h': '60',
-	'2h': '120',
 	'4h': '240',
-	'6h': '360',
 	'12h': '720',
 	'1d': 'D',
 	'3d': 'D',
@@ -110,16 +110,16 @@ export function mapTimeframeToBinance(tf: Timeframe): string {
 export function mapTimeframeToBybitOi(tf: Timeframe): string {
 	if (tf === '1m' || tf === '3m' || tf === '5m') return '5min';
 	if (tf === '15m' || tf === '30m') return '15min';
-	if (tf === '1h' || tf === '2h') return '1h';
-	if (tf === '4h' || tf === '6h' || tf === '12h') return '4h';
+	if (tf === '1h') return '1h';
+	if (tf === '4h' || tf === '12h') return '4h';
 	return '1d';
 }
 
 export function mapTimeframeToBinanceOi(tf: Timeframe): string {
 	if (tf === '1m' || tf === '3m' || tf === '5m') return '5m';
 	if (tf === '15m' || tf === '30m') return '15m';
-	if (tf === '1h' || tf === '2h') return '1h';
-	if (tf === '4h' || tf === '6h' || tf === '12h') return '4h';
+	if (tf === '1h') return '1h';
+	if (tf === '4h' || tf === '12h') return '4h';
 	return '1d';
 }
 

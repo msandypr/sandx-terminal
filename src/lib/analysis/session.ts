@@ -12,10 +12,10 @@ const MARKET_WINDOWS: {
 	closeUtc: number;
 	color: string;
 }[] = [
-	{ name: 'Sydney', openUtc: 22, closeUtc: 7, color: '#a1a1aa' },
-	{ name: 'Tokyo', openUtc: 0, closeUtc: 9, color: '#38bdf8' },
-	{ name: 'London', openUtc: 7, closeUtc: 16, color: '#f59e0b' },
-	{ name: 'New York', openUtc: 12, closeUtc: 21, color: '#f472b6' }
+	{ name: 'Sydney', openUtc: 22, closeUtc: 7, color: '#98989d' },
+	{ name: 'Tokyo', openUtc: 0, closeUtc: 9, color: '#64d2ff' },
+	{ name: 'London', openUtc: 7, closeUtc: 16, color: '#ff9f0a' },
+	{ name: 'New York', openUtc: 12, closeUtc: 21, color: '#ff375f' }
 ];
 
 function isHourInRange(hour: number, open: number, close: number): boolean {

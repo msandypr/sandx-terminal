@@ -20,7 +20,9 @@ class MarketState {
 	exchange = $state<ExchangeId>('binance_perp');
 	symbol = $state<string>('BTCUSDT');
 	timeframe = $state<Timeframe>('1h');
-	candles = $state<Candle[]>([]);
+	lastCryptoSymbol = $state<string>('BTCUSDT');
+	candles = $state.raw<Candle[]>([]);
+	candlesRevision = $state<number>(0);
 	derivatives = $state<DerivativesData | null>(null);
 	levels = $state<KeyPriceLevels>({
 		pdh: null,
@@ -35,6 +37,8 @@ class MarketState {
 	wsStatus = $state<WSStatus>('DISCONNECTED');
 	wsLatencyMs = $state<number | null>(null);
 	loading = $state<boolean>(false);
+	loadingOlder = $state<boolean>(false);
+	hasMoreHistory = $state<boolean>(true);
 	error = $state<string | null>(null);
 	livePrice = $state<number | null>(null);
 	lastTickDirection = $state<'UP' | 'DOWN' | 'NONE'>('NONE');
@@ -60,9 +64,11 @@ class MarketState {
 		}
 	}
 
-	indicators = $derived<ComputedIndicators | null>(
-		this.candles.length >= 20 ? computeIndicators(this.candles) : null
-	);
+	// Only recompute heavy indicator series when bars change (fetch, prepend, or new candle), not on intra-bar ticks.
+	indicators = $derived.by<ComputedIndicators | null>(() => {
+		void this.candlesRevision;
+		return this.candles.length >= 20 ? computeIndicators(this.candles) : null;
+	});
 
 	regime = $derived<RegimeAnalysisResult | null>(
 		this.candles.length >= 20 && this.indicators
@@ -100,6 +106,8 @@ class MarketState {
 			}
 
 			this.candles = data.candles;
+			this.candlesRevision += 1;
+			this.hasMoreHistory = true;
 			this.derivatives = data.derivatives;
 			this.levels = data.levels ?? {
 				pdh: null,
@@ -127,11 +135,54 @@ class MarketState {
 		}
 	}
 
+	async loadOlderCandles(): Promise<number> {
+		if (this.loading || this.loadingOlder || !this.hasMoreHistory || this.candles.length === 0) {
+			return 0;
+		}
+
+		const reqKey = `${this.exchange}_${this.symbol}_${this.timeframe}`;
+		const earliestTs = this.candles[0].timestamp;
+		this.loadingOlder = true;
+
+		try {
+			const res = await fetch(
+				`/api/market/${this.symbol}/history?timeframe=${this.timeframe}&exchange=${this.exchange}&endTime=${earliestTs}&limit=500`
+			);
+			const data = await res.json();
+			if (reqKey !== `${this.exchange}_${this.symbol}_${this.timeframe}`) return 0;
+			if (!data.success || !Array.isArray(data.candles)) return 0;
+
+			if (data.candles.length === 0) {
+				this.hasMoreHistory = false;
+				return 0;
+			}
+
+			const existing = new Set(this.candles.map((c) => c.timestamp));
+			const older = (data.candles as Candle[]).filter((c) => !existing.has(c.timestamp));
+			if (older.length === 0) {
+				this.hasMoreHistory = false;
+				return 0;
+			}
+
+			this.hasMoreHistory = Boolean(data.hasMore);
+			this.candles = [...older, ...this.candles].sort((a, b) => a.timestamp - b.timestamp);
+			this.candlesRevision += 1;
+			return older.length;
+		} catch {
+			return 0;
+		} finally {
+			this.loadingOlder = false;
+		}
+	}
+
 	async setSymbol(newSymbol: string, newTimeframe?: Timeframe, newExchange?: ExchangeId) {
 		const sym = newSymbol.toUpperCase();
 		const tfChanged = newTimeframe !== undefined && newTimeframe !== this.timeframe;
 		const exChanged = newExchange !== undefined && newExchange !== this.exchange;
 		if (this.symbol !== sym || tfChanged || exChanged) {
+			if (!['XAUUSDT', 'PAXGUSDT', 'XAUTUSDT'].includes(sym)) {
+				this.lastCryptoSymbol = sym;
+			}
 			this.symbol = sym;
 			if (newTimeframe) this.timeframe = newTimeframe;
 			if (newExchange) this.exchange = newExchange;
@@ -248,9 +299,11 @@ class MarketState {
 			this.latestCandleTick = updatedCandle;
 
 			if (lastCandle.timestamp === updatedCandle.timestamp) {
+				// Update latest bar in place so intra-bar ticks only stream to series.update().
 				this.candles[lastIdx] = updatedCandle;
 			} else if (updatedCandle.timestamp > lastCandle.timestamp) {
 				this.candles = [...this.candles.slice(1), updatedCandle];
+				this.candlesRevision += 1;
 			}
 		});
 
