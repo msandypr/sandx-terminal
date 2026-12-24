@@ -14,7 +14,9 @@ import { detectLiquiditySweep } from './liquidity';
 import { findFairValueGaps } from './fvg';
 import type { SwingPoint } from './structure';
 import { detectTradingSession, getWorldMarketStatus } from '../analysis/session';
+import { computeIctBias } from '../analysis/ict';
 import { calculateDeltaOi } from '../analysis/oi';
+import { analyzeMarketStructure } from './structure';
 import { generateSignal } from '../signal/generator';
 import { isValidSymbol, parseExchange, parseTimeframe, type Candle } from '../types/market';
 
@@ -171,6 +173,7 @@ describe('Institutional Alpha Engines', () => {
 		expect(fvgs[0].bottom).toBe(102);
 		expect(fvgs[0].top).toBe(106);
 		expect(fvgs[0].midpoint).toBe(104);
+		expect(fvgs[0].startTime).toBe(0);
 	});
 
 	it('identifies Delta OI Matrix quadrants accurately', () => {
@@ -295,5 +298,23 @@ describe('Risk Engine, Signal Generation & Input Validation', () => {
 
 		const sunday = Date.UTC(2026, 0, 4, 10, 30, 0);
 		expect(getWorldMarketStatus(sunday).statusLabel).toContain('Akhir pekan');
+	});
+
+	it('computes ICT dealing range (Premium / EQ / Discount) and bias', () => {
+		const candles = makeCandles(40, 1);
+		const structure = analyzeMarketStructure(candles);
+		const ict = computeIctBias(candles, structure, {
+			pdh: 150,
+			pdl: 95,
+			do: 110,
+			pwh: 160,
+			pwl: 90,
+			wo: 105
+		});
+
+		expect(ict).not.toBeNull();
+		expect(ict!.eqLevel).toBeGreaterThan(ict!.rangeLow);
+		expect(ict!.eqLevel).toBeLessThan(ict!.rangeHigh);
+		expect(ict!.zone).toBe('PREMIUM');
 	});
 });
