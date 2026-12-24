@@ -25,25 +25,25 @@ const SESSION_DEFS = [
 		name: 'Tokyo',
 		openUtc: 0,
 		closeUtc: 9,
-		fill: 'rgba(56, 189, 248, 0.045)',
-		border: 'rgba(56, 189, 248, 0.28)',
-		labelColor: '#38bdf8'
+		fill: 'rgba(100, 210, 255, 0.045)',
+		border: 'rgba(100, 210, 255, 0.28)',
+		labelColor: '#64d2ff'
 	},
 	{
 		name: 'London',
 		openUtc: 7,
 		closeUtc: 16,
-		fill: 'rgba(245, 158, 11, 0.045)',
-		border: 'rgba(245, 158, 11, 0.28)',
-		labelColor: '#f59e0b'
+		fill: 'rgba(255, 159, 10, 0.045)',
+		border: 'rgba(255, 159, 10, 0.28)',
+		labelColor: '#ff9f0a'
 	},
 	{
 		name: 'New York',
 		openUtc: 12,
 		closeUtc: 21,
-		fill: 'rgba(244, 114, 182, 0.045)',
-		border: 'rgba(244, 114, 182, 0.28)',
-		labelColor: '#f472b6'
+		fill: 'rgba(255, 55, 95, 0.045)',
+		border: 'rgba(255, 55, 95, 0.28)',
+		labelColor: '#ff375f'
 	}
 ] as const;
 
@@ -150,7 +150,7 @@ export class SessionShadingPrimitive implements ISeriesPrimitive<Time> {
 		}
 
 		// Session shading only makes sense on intraday timeframes <= 4h.
-		const intraday = ['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h'].includes(this.timeframe);
+		const intraday = ['1m', '3m', '5m', '15m', '30m', '1h', '4h'].includes(this.timeframe);
 		if (!intraday) {
 			this.view.update([], false);
 			return;
