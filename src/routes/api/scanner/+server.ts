@@ -4,10 +4,16 @@ import { fetchAndCacheKlines, getFallbackExchanges } from '$lib/server/exchange'
 import { generateSignal } from '$lib/signal/generator';
 import { computeIndicators } from '$lib/indicators';
 import { detectMarketRegime } from '$lib/analysis/regime';
+import { computeIctBias } from '$lib/analysis/ict';
+import { deriveLevelsFromCandles } from '$lib/analysis/levels';
+import { resampleHtfCandles } from '$lib/analysis/htf';
 import {
 	DEFAULT_EXCHANGE,
+	EXCHANGE_META,
+	isGoldSymbol,
 	parseExchange,
 	parseTimeframe,
+	TIMEFRAME_SECONDS,
 	type ExchangeId
 } from '$lib/types/market';
 
@@ -27,10 +33,12 @@ type NormalizedTicker = {
 
 type ScannerPayload = {
 	total: number;
+	hasDerivatives: boolean;
 	summary: {
 		activeLongs: number;
 		activeShorts: number;
-		neutralCount: number;
+		waitCount: number;
+		noTradeCount: number;
 		avgScore: number;
 	};
 	coins: {
@@ -43,13 +51,17 @@ type ScannerPayload = {
 		fundingRate: number;
 		openInterest: number;
 		rsi: number | null;
+		rvol: number | null;
+		ictZone: 'PREMIUM' | 'EQ' | 'DISCOUNT' | null;
+		sfpType: string;
+		divergenceType: string;
 		structure: {
 			bias: 'BULLISH' | 'BEARISH' | 'RANGING';
 			label: string;
 		};
 		regime: string;
 		signal: {
-			direction: string;
+			direction: 'LONG' | 'SHORT' | 'WAIT' | 'NO_TRADE';
 			score: number;
 			probability: number;
 			expectancy: number;
@@ -64,6 +76,7 @@ type ScannerPayload = {
 
 const scannerCache: Record<string, { timestamp: number; data: ScannerPayload }> = {};
 const CACHE_TTL_MS = 25 * 1000;
+const SCAN_CANDLE_COUNT = 250; // Ensures EMA 200 and 4x resampled HTF candles are valid.
 
 async function fetchSortedTickers(
 	exchange: ExchangeId,
@@ -106,11 +119,32 @@ async function fetchSortedTickers(
 			exchange === 'bingx_spot'
 				? 'https://open-api.bingx.com/openApi/spot/v1/ticker/24hr'
 				: 'https://open-api.bingx.com/openApi/swap/v2/quote/ticker';
-		const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
-		if (!res.ok) throw new Error(`BingX tickers error ${res.status}`);
-		const json = await res.json();
+		const [tickerRes, premRes] = await Promise.all([
+			fetch(url, { signal: AbortSignal.timeout(6000) }),
+			exchange === 'bingx_perp'
+				? fetch('https://open-api.bingx.com/openApi/swap/v2/quote/premiumIndex', {
+						signal: AbortSignal.timeout(5000)
+					}).catch(() => null)
+				: Promise.resolve(null)
+		]);
+		if (!tickerRes.ok) throw new Error(`BingX tickers error ${tickerRes.status}`);
+		const json = await tickerRes.json();
 		const list = (json.data || []) as Record<string, string | number | undefined>[];
 		if (!Array.isArray(list)) return [];
+
+		const fundingMap = new Map<string, number>();
+		if (premRes?.ok) {
+			const premJson = (await premRes.json().catch(() => null)) as {
+				data?: { symbol?: string; lastFundingRate?: string }[];
+			} | null;
+			const premList = Array.isArray(premJson?.data) ? premJson.data : [];
+			for (const p of premList) {
+				if (p.symbol && p.lastFundingRate !== undefined) {
+					fundingMap.set(String(p.symbol).replace('-', ''), parseFloat(p.lastFundingRate) || 0);
+				}
+			}
+		}
+
 		return list
 			.filter(
 				(t) =>
@@ -130,7 +164,7 @@ async function fetchSortedTickers(
 					volume24h: parseFloat(String(t.volume || '0')),
 					openInterest: 0,
 					openInterestValue: 0,
-					fundingRate: 0,
+					fundingRate: fundingMap.get(symbol) ?? 0,
 					high24h: parseFloat(String(t.highPrice || '0')),
 					low24h: parseFloat(String(t.lowPrice || '0'))
 				};
@@ -140,6 +174,8 @@ async function fetchSortedTickers(
 	}
 
 	let list: Record<string, string | undefined>[];
+	const fundingMap = new Map<string, number>();
+
 	if (exchange === 'binance_spot') {
 		try {
 			const res = await fetch('https://api.binance.com/api/v3/ticker/24hr', {
@@ -155,11 +191,29 @@ async function fetchSortedTickers(
 			list = (await res.json()) as Record<string, string | undefined>[];
 		}
 	} else {
-		const res = await fetch('https://fapi.binance.com/fapi/v1/ticker/24hr', {
-			signal: AbortSignal.timeout(6000)
-		});
+		const [res, premRes] = await Promise.all([
+			fetch('https://fapi.binance.com/fapi/v1/ticker/24hr', {
+				signal: AbortSignal.timeout(6000)
+			}),
+			fetch('https://fapi.binance.com/fapi/v1/premiumIndex', {
+				signal: AbortSignal.timeout(5000)
+			}).catch(() => null)
+		]);
 		if (!res.ok) throw new Error(`Binance Perp tickers error ${res.status}`);
 		list = (await res.json()) as Record<string, string | undefined>[];
+		if (premRes?.ok) {
+			const premList = (await premRes.json().catch(() => [])) as {
+				symbol?: string;
+				lastFundingRate?: string;
+			}[];
+			if (Array.isArray(premList)) {
+				for (const p of premList) {
+					if (p.symbol && p.lastFundingRate !== undefined) {
+						fundingMap.set(p.symbol, parseFloat(p.lastFundingRate) || 0);
+					}
+				}
+			}
+		}
 	}
 	if (!Array.isArray(list)) return [];
 
@@ -176,7 +230,7 @@ async function fetchSortedTickers(
 				volume24h: parseFloat(t.volume || '0'),
 				openInterest: 0,
 				openInterestValue: 0,
-				fundingRate: 0,
+				fundingRate: fundingMap.get(symbol) ?? 0,
 				high24h: parseFloat(t.highPrice || '0'),
 				low24h: parseFloat(t.lowPrice || '0')
 			};
@@ -234,40 +288,79 @@ export const GET: RequestHandler = async ({ url }) => {
 	}
 
 	const cacheKey = `${exchange}_${requestedTf}_${limit}`;
+	const hasDerivatives = EXCHANGE_META[exchange].hasDerivatives;
 
 	try {
 		const BATCH_SIZE = 6;
 		const results: ScannerPayload['coins'] = [];
+		const tfMs = (TIMEFRAME_SECONDS[requestedTf] ?? 3600) * 1000;
+
+		// Pre-fetch BTC 4h bias once per scan for altcoin Market Beta filtering.
+		let btcBias: 'BULLISH' | 'BEARISH' | 'NEUTRAL' | null = null;
+		const btcCandles = await fetchAndCacheKlines('BTCUSDT', '4h', 250, exchange).catch(() => []);
+		if (btcCandles.length >= 50) {
+			const btcClosed =
+				btcCandles[btcCandles.length - 1].timestamp + TIMEFRAME_SECONDS['4h'] * 1000 > Date.now()
+					? btcCandles.slice(0, -1)
+					: btcCandles;
+			if (btcClosed.length >= 50) {
+				const btcInd = computeIndicators(btcClosed);
+				const btcReg = detectMarketRegime(btcClosed, btcInd);
+				if (btcReg.regime === 'TRENDING_BULL') btcBias = 'BULLISH';
+				else if (btcReg.regime === 'TRENDING_BEAR') btcBias = 'BEARISH';
+				else btcBias = 'NEUTRAL';
+			}
+		}
 
 		for (let i = 0; i < sortedTickers.length; i += BATCH_SIZE) {
 			const batch = sortedTickers.slice(i, i + BATCH_SIZE);
 			const batchResults = await Promise.all(
 				batch.map(async (ticker) => {
 					try {
-						const candles = await fetchAndCacheKlines(ticker.symbol, requestedTf, 150, exchange);
+						const candles = await fetchAndCacheKlines(
+							ticker.symbol,
+							requestedTf,
+							SCAN_CANDLE_COUNT,
+							exchange
+						);
 						if (!candles || candles.length < 30) return null;
 
-						const indicators = computeIndicators(candles);
-						const regime = detectMarketRegime(candles, indicators);
+						const liveCandleOpen = candles[candles.length - 1].timestamp + tfMs > Date.now();
+						const closedCandles =
+							liveCandleOpen && candles.length >= 32 ? candles.slice(0, -1) : candles;
+
+						const indicators = computeIndicators(closedCandles);
+						const regime = detectMarketRegime(closedCandles, indicators);
+						const levels = deriveLevelsFromCandles(closedCandles);
+						const ict = computeIctBias(closedCandles, indicators.structure, levels);
+						const htfCandles = resampleHtfCandles(closedCandles, 4);
+						const useBtcBias = ticker.symbol !== 'BTCUSDT' && !isGoldSymbol(ticker.symbol);
 
 						const signal = generateSignal({
 							symbol: ticker.symbol,
 							timeframe: requestedTf,
 							candles,
-							derivatives: {
-								symbol: ticker.symbol,
-								openInterest: ticker.openInterest,
-								openInterestValue: ticker.openInterestValue,
-								fundingRate: ticker.fundingRate,
-								nextFundingTime: 0,
-								markPrice: ticker.lastPrice,
-								indexPrice: ticker.lastPrice,
-								priceChange24h: 0,
-								priceChangePercent24h: ticker.priceChangePercent24h,
-								high24h: ticker.high24h,
-								low24h: ticker.low24h,
-								volume24h: ticker.volume24h
-							}
+							htfCandles: htfCandles.length >= 30 ? htfCandles : null,
+							levels,
+							btcBias: useBtcBias ? btcBias : null,
+							liveCandleOpen,
+							hasDerivatives,
+							derivatives: hasDerivatives
+								? {
+										symbol: ticker.symbol,
+										openInterest: ticker.openInterest,
+										openInterestValue: ticker.openInterestValue,
+										fundingRate: ticker.fundingRate,
+										nextFundingTime: 0,
+										markPrice: ticker.lastPrice,
+										indexPrice: ticker.lastPrice,
+										priceChange24h: 0,
+										priceChangePercent24h: ticker.priceChangePercent24h,
+										high24h: ticker.high24h,
+										low24h: ticker.low24h,
+										volume24h: ticker.volume24h
+									}
+								: null
 						});
 
 						return {
@@ -280,6 +373,10 @@ export const GET: RequestHandler = async ({ url }) => {
 							fundingRate: ticker.fundingRate,
 							openInterest: ticker.openInterest,
 							rsi: indicators.latest.rsi ? Number(indicators.latest.rsi.toFixed(1)) : null,
+							rvol: indicators.latest.rvol ? Number(indicators.latest.rvol.toFixed(2)) : null,
+							ictZone: ict?.zone ?? null,
+							sfpType: signal.institutional?.liquiditySweep.type ?? 'NONE',
+							divergenceType: signal.institutional?.divergence.type ?? 'NONE',
 							structure: {
 								bias: indicators.structure.bias,
 								label: indicators.structure.structureLabel
@@ -311,9 +408,8 @@ export const GET: RequestHandler = async ({ url }) => {
 
 		const activeLongs = results.filter((r) => r.signal.direction === 'LONG').length;
 		const activeShorts = results.filter((r) => r.signal.direction === 'SHORT').length;
-		const neutralCount = results.filter(
-			(r) => r.signal.direction === 'WAIT' || r.signal.direction === 'NO_TRADE'
-		).length;
+		const waitCount = results.filter((r) => r.signal.direction === 'WAIT').length;
+		const noTradeCount = results.filter((r) => r.signal.direction === 'NO_TRADE').length;
 		const avgScore =
 			results.length > 0
 				? Math.round(results.reduce((acc, r) => acc + r.signal.score, 0) / results.length)
@@ -321,10 +417,12 @@ export const GET: RequestHandler = async ({ url }) => {
 
 		const payload: ScannerPayload = {
 			total: results.length,
+			hasDerivatives,
 			summary: {
 				activeLongs,
 				activeShorts,
-				neutralCount,
+				waitCount,
+				noTradeCount,
 				avgScore
 			},
 			coins: results

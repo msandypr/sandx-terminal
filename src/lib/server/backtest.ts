@@ -1,35 +1,11 @@
-import { fetchAndCacheKlines } from './exchange';
+import { fetchAndCacheKlines, resolveWorkingExchange } from './exchange';
 import { generateSignal } from '../signal/generator';
-import type { Candle, ExchangeId, Timeframe } from '../types/market';
+import { resampleHtfCandles } from '../analysis/htf';
+import { deriveLevelsFromCandles } from '../analysis/levels';
+import { DEFAULT_EXCHANGE, EXCHANGE_META, type ExchangeId, type Timeframe } from '../types/market';
 
-const ROUND_TRIP_FEE_RATE = 0.0008; // 0.04% taker per side including basic slippage
+const WARMUP_BARS = 220; // Ensures EMA 200 and 4x HTF (30+ bars) are valid from the first tested candle.
 const LOSS_COOLDOWN_BARS = 3;
-
-function resampleHtfCandles(candles: Candle[], groupSize = 4): Candle[] {
-	const out: Candle[] = [];
-	for (let i = 0; i + groupSize <= candles.length; i += groupSize) {
-		const chunk = candles.slice(i, i + groupSize);
-		let high = -Infinity;
-		let low = Infinity;
-		let volume = 0;
-		for (const c of chunk) {
-			if (c.high > high) high = c.high;
-			if (c.low < low) low = c.low;
-			volume += c.volume;
-		}
-		out.push({
-			symbol: chunk[0].symbol,
-			timeframe: 'htf',
-			timestamp: chunk[0].timestamp,
-			open: chunk[0].open,
-			high,
-			low,
-			close: chunk[chunk.length - 1].close,
-			volume
-		});
-	}
-	return out;
-}
 
 export type BacktestParams = {
 	symbol: string;
@@ -39,6 +15,7 @@ export type BacktestParams = {
 	minScore?: number;
 	minRiskReward?: number;
 	maxHoldingBars?: number;
+	feeRatePercent?: number; // Round-trip fee + slippage in percent (e.g. 0.08 = 0.08%)
 };
 
 export type BacktestTrade = {
@@ -63,13 +40,29 @@ export type BacktestTrade = {
 export type EquityPoint = {
 	timestamp: number;
 	equityR: number;
+	drawdownR: number;
 	pnlPercent: number;
 	tradeNum: number;
+	status?: 'WIN' | 'LOSS' | 'TIMEOUT';
+};
+
+export type BreakdownStats = {
+	label: string;
+	trades: number;
+	wins: number;
+	winRate: number;
+	totalR: number;
 };
 
 export type BacktestResult = {
 	symbol: string;
 	timeframe: Timeframe;
+	exchange: ExchangeId;
+	fallbackFrom: ExchangeId | null;
+	feeRatePercent: number;
+	maxHoldingBars: number;
+	minRiskReward: number;
+	warmupBars: number;
 	period: {
 		start: number;
 		end: number;
@@ -85,29 +78,75 @@ export type BacktestResult = {
 		totalR: number;
 		maxDrawdownR: number;
 		expectancyR: number;
+		avgWinR: number;
+		avgLossR: number;
+		maxConsecutiveLosses: number;
 		avgHoldingBars: number;
+		buyHoldReturnPercent: number;
 	};
+	byDirection: BreakdownStats[];
+	byStrategy: BreakdownStats[];
 	equityCurve: EquityPoint[];
 	trades: BacktestTrade[];
 };
+
+function summarizeGroup(label: string, group: BacktestTrade[]): BreakdownStats {
+	const wins = group.filter((t) => t.rMultiple > 0).length;
+	const totalR = Number(group.reduce((acc, t) => acc + t.rMultiple, 0).toFixed(2));
+	return {
+		label,
+		trades: group.length,
+		wins,
+		winRate: group.length > 0 ? Number(((wins / group.length) * 100).toFixed(1)) : 0,
+		totalR
+	};
+}
 
 export async function runBacktest(params: BacktestParams): Promise<BacktestResult> {
 	const {
 		symbol = 'BTCUSDT',
 		timeframe = '1h',
-		exchange = 'binance_perp',
+		exchange: requestedExchange = DEFAULT_EXCHANGE,
 		candleCount = 500,
 		minScore = 70,
 		minRiskReward = 1.5,
-		maxHoldingBars = 36
+		maxHoldingBars = 36,
+		feeRatePercent = 0.08
 	} = params;
 
-	const candles = await fetchAndCacheKlines(symbol, timeframe, candleCount, exchange);
-	if (!candles || candles.length < 60) {
+	const exchange = await resolveWorkingExchange(symbol, timeframe, requestedExchange);
+	const fallbackFrom = exchange !== requestedExchange ? requestedExchange : null;
+	const feeRate = Math.max(0, feeRatePercent) / 100;
+
+	// Fetch test window plus warm-up history when supported by the exchange limit (1000 max per call).
+	const fetchLimit = Math.min(1000, candleCount + WARMUP_BARS);
+	let allCandles = await fetchAndCacheKlines(symbol, timeframe, fetchLimit, exchange);
+
+	if (allCandles.length < candleCount + WARMUP_BARS && allCandles.length > 0) {
+		const extraNeeded = candleCount + WARMUP_BARS - allCandles.length;
+		const older = await fetchAndCacheKlines(
+			symbol,
+			timeframe,
+			Math.min(500, extraNeeded),
+			exchange,
+			allCandles[0].timestamp
+		).catch(() => []);
+		if (older.length > 0) {
+			const seen = new Set(allCandles.map((c) => c.timestamp));
+			const dedupOlder = older.filter((c) => !seen.has(c.timestamp));
+			allCandles = [...dedupOlder, ...allCandles].sort((a, b) => a.timestamp - b.timestamp);
+		}
+	}
+
+	if (!allCandles || allCandles.length < 60) {
 		throw new Error(
-			`Insufficient historical candles for ${symbol} ${timeframe} (got ${candles?.length || 0})`
+			`Insufficient historical candles for ${symbol} ${timeframe} (got ${allCandles?.length || 0})`
 		);
 	}
+
+	const startIndex = Math.max(50, allCandles.length - candleCount);
+	const testedCandles = allCandles.slice(startIndex);
+	const warmupUsed = startIndex;
 
 	const trades: BacktestTrade[] = [];
 	const equityCurve: EquityPoint[] = [];
@@ -117,11 +156,13 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 	let peakEquityR = 0;
 	let maxDrawdownR = 0;
 	let cooldownUntilIndex = -1;
+	let currentLossStreak = 0;
+	let maxConsecutiveLosses = 0;
 
-	// Initial equity point
 	equityCurve.push({
-		timestamp: candles[0].timestamp,
+		timestamp: testedCandles[0].timestamp,
 		equityR: 0,
+		drawdownR: 0,
 		pnlPercent: 0,
 		tradeNum: 0
 	});
@@ -140,64 +181,58 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 		strategy: string;
 	} | null = null;
 
-	// shortcut: O(n^2) slice recompute per bar; precompute indicator series if candleCount > 1000
-	for (let i = 50; i < candles.length; i++) {
-		const currentCandle = candles[i];
+	for (let i = startIndex; i < allCandles.length; i++) {
+		const currentCandle = allCandles[i];
 
-		// Check if active position is open
 		if (activeTrade) {
 			const holdingBars = i - activeTrade.entryIndex;
 			let isClosed = false;
+			let exitReason: 'WIN' | 'LOSS' | 'TIMEOUT' = 'TIMEOUT';
 			let exitPrice = currentCandle.close;
 			let rMultiple = 0;
 			let pnlPercent = 0;
 
 			if (activeTrade.direction === 'LONG') {
-				// Stop Loss hit
 				if (currentCandle.low <= activeTrade.stopLoss) {
 					isClosed = true;
+					exitReason = 'LOSS';
 					exitPrice = activeTrade.stopLoss;
 					rMultiple = -1.0;
 					pnlPercent =
 						((activeTrade.stopLoss - activeTrade.entryPrice) / activeTrade.entryPrice) * 100;
-				}
-				// Take Profit hit
-				else if (currentCandle.high >= activeTrade.takeProfit) {
+				} else if (currentCandle.high >= activeTrade.takeProfit) {
 					isClosed = true;
+					exitReason = 'WIN';
 					exitPrice = activeTrade.takeProfit;
 					rMultiple = activeTrade.riskReward;
 					pnlPercent =
 						((activeTrade.takeProfit - activeTrade.entryPrice) / activeTrade.entryPrice) * 100;
-				}
-				// Max holding timeout
-				else if (holdingBars >= maxHoldingBars) {
+				} else if (holdingBars >= maxHoldingBars) {
 					isClosed = true;
+					exitReason = 'TIMEOUT';
 					exitPrice = currentCandle.close;
 					const riskDist = activeTrade.entryPrice - activeTrade.stopLoss;
 					rMultiple = riskDist > 0 ? (exitPrice - activeTrade.entryPrice) / riskDist : 0;
 					pnlPercent = ((exitPrice - activeTrade.entryPrice) / activeTrade.entryPrice) * 100;
 				}
 			} else {
-				// SHORT
-				// Stop Loss hit
 				if (currentCandle.high >= activeTrade.stopLoss) {
 					isClosed = true;
+					exitReason = 'LOSS';
 					exitPrice = activeTrade.stopLoss;
 					rMultiple = -1.0;
 					pnlPercent =
 						((activeTrade.entryPrice - activeTrade.stopLoss) / activeTrade.entryPrice) * 100;
-				}
-				// Take Profit hit
-				else if (currentCandle.low <= activeTrade.takeProfit) {
+				} else if (currentCandle.low <= activeTrade.takeProfit) {
 					isClosed = true;
+					exitReason = 'WIN';
 					exitPrice = activeTrade.takeProfit;
 					rMultiple = activeTrade.riskReward;
 					pnlPercent =
 						((activeTrade.entryPrice - activeTrade.takeProfit) / activeTrade.entryPrice) * 100;
-				}
-				// Max holding timeout
-				else if (holdingBars >= maxHoldingBars) {
+				} else if (holdingBars >= maxHoldingBars) {
 					isClosed = true;
+					exitReason = 'TIMEOUT';
 					exitPrice = currentCandle.close;
 					const riskDist = activeTrade.stopLoss - activeTrade.entryPrice;
 					rMultiple = riskDist > 0 ? (activeTrade.entryPrice - exitPrice) / riskDist : 0;
@@ -208,26 +243,24 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 			if (isClosed) {
 				const riskDist = Math.abs(activeTrade.entryPrice - activeTrade.stopLoss);
 				const riskPct = activeTrade.entryPrice > 0 ? riskDist / activeTrade.entryPrice : 0.01;
-				const feeR = riskPct > 0 ? ROUND_TRIP_FEE_RATE / riskPct : 0;
+				const feeR = riskPct > 0 ? feeRate / riskPct : 0;
 				rMultiple -= feeR;
-				pnlPercent -= ROUND_TRIP_FEE_RATE * 100;
-				const status: 'WIN' | 'LOSS' = rMultiple > 0 ? 'WIN' : 'LOSS';
+				pnlPercent -= feeRate * 100;
 
-				if (status === 'LOSS') {
+				if (rMultiple < 0) {
 					cooldownUntilIndex = i + LOSS_COOLDOWN_BARS;
+					currentLossStreak += 1;
+					if (currentLossStreak > maxConsecutiveLosses) maxConsecutiveLosses = currentLossStreak;
+				} else {
+					currentLossStreak = 0;
 				}
 
 				currentEquityR += rMultiple;
 				currentPnlPercent += pnlPercent;
 
-				// Track Drawdown
-				if (currentEquityR > peakEquityR) {
-					peakEquityR = currentEquityR;
-				}
+				if (currentEquityR > peakEquityR) peakEquityR = currentEquityR;
 				const dd = peakEquityR - currentEquityR;
-				if (dd > maxDrawdownR) {
-					maxDrawdownR = dd;
-				}
+				if (dd > maxDrawdownR) maxDrawdownR = dd;
 
 				const completedTrade: BacktestTrade = {
 					id: activeTrade.id,
@@ -243,7 +276,7 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 					rMultiple: Number(rMultiple.toFixed(2)),
 					pnlPercent: Number(pnlPercent.toFixed(2)),
 					holdingBars,
-					status,
+					status: exitReason,
 					score: activeTrade.score,
 					strategy: activeTrade.strategy
 				};
@@ -253,23 +286,30 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 				equityCurve.push({
 					timestamp: currentCandle.timestamp,
 					equityR: Number(currentEquityR.toFixed(2)),
+					drawdownR: Number((-dd).toFixed(2)),
 					pnlPercent: Number(currentPnlPercent.toFixed(2)),
-					tradeNum: completedTrade.tradeNum
+					tradeNum: completedTrade.tradeNum,
+					status: exitReason
 				});
 
 				activeTrade = null;
 			}
 		}
 
-		// Look for new setup if flat and past post-loss cooldown.
 		if (!activeTrade && i >= cooldownUntilIndex) {
-			const historicalSlice = candles.slice(0, i + 1);
+			// Window last 320 bars for speed while preserving full EMA 200 and 4x HTF context.
+			const sliceStart = Math.max(0, i + 1 - 320);
+			const historicalSlice = allCandles.slice(sliceStart, i + 1);
 			const htfCandles = resampleHtfCandles(historicalSlice, 4);
+			const levels = deriveLevelsFromCandles(historicalSlice);
 			const signal = generateSignal({
 				symbol,
 				timeframe,
 				candles: historicalSlice,
-				htfCandles: htfCandles.length >= 30 ? htfCandles : null
+				htfCandles: htfCandles.length >= 30 ? htfCandles : null,
+				levels,
+				liveCandleOpen: false,
+				hasDerivatives: EXCHANGE_META[exchange].hasDerivatives
 			});
 
 			if (
@@ -297,19 +337,24 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 		}
 	}
 
-	// Calculate summary metrics
 	const totalTrades = trades.length;
+	const positiveTrades = trades.filter((t) => t.rMultiple > 0);
+	const negativeTrades = trades.filter((t) => t.rMultiple < 0);
 	const wins = trades.filter((t) => t.status === 'WIN').length;
 	const losses = trades.filter((t) => t.status === 'LOSS').length;
 	const timeouts = trades.filter((t) => t.status === 'TIMEOUT').length;
-	const winRate = totalTrades > 0 ? Number(((wins / totalTrades) * 100).toFixed(1)) : 0;
+	const winRate =
+		totalTrades > 0 ? Number(((positiveTrades.length / totalTrades) * 100).toFixed(1)) : 0;
 
-	const grossWins = trades.filter((t) => t.rMultiple > 0).reduce((acc, t) => acc + t.rMultiple, 0);
-	const grossLosses = Math.abs(
-		trades.filter((t) => t.rMultiple < 0).reduce((acc, t) => acc + t.rMultiple, 0)
-	);
+	const grossWins = positiveTrades.reduce((acc, t) => acc + t.rMultiple, 0);
+	const grossLosses = Math.abs(negativeTrades.reduce((acc, t) => acc + t.rMultiple, 0));
 	const profitFactor =
 		grossLosses > 0 ? Number((grossWins / grossLosses).toFixed(2)) : grossWins > 0 ? 99.9 : 0;
+
+	const avgWinR =
+		positiveTrades.length > 0 ? Number((grossWins / positiveTrades.length).toFixed(2)) : 0;
+	const avgLossR =
+		negativeTrades.length > 0 ? Number((-grossLosses / negativeTrades.length).toFixed(2)) : 0;
 
 	const totalR = Number(currentEquityR.toFixed(2));
 	const expectancyR = totalTrades > 0 ? Number((totalR / totalTrades).toFixed(2)) : 0;
@@ -318,13 +363,43 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 			? Math.round(trades.reduce((acc, t) => acc + t.holdingBars, 0) / totalTrades)
 			: 0;
 
+	const firstClose = testedCandles[0].close;
+	const lastClose = testedCandles[testedCandles.length - 1].close;
+	const buyHoldReturnPercent =
+		firstClose > 0 ? Number((((lastClose - firstClose) / firstClose) * 100).toFixed(2)) : 0;
+
+	const byDirection: BreakdownStats[] = [
+		summarizeGroup(
+			'LONG',
+			trades.filter((t) => t.direction === 'LONG')
+		),
+		summarizeGroup(
+			'SHORT',
+			trades.filter((t) => t.direction === 'SHORT')
+		)
+	];
+
+	const strategyNames = Array.from(new Set(trades.map((t) => t.strategy)));
+	const byStrategy: BreakdownStats[] = strategyNames.map((name) =>
+		summarizeGroup(
+			name,
+			trades.filter((t) => t.strategy === name)
+		)
+	);
+
 	return {
 		symbol,
 		timeframe,
+		exchange,
+		fallbackFrom,
+		feeRatePercent,
+		maxHoldingBars,
+		minRiskReward,
+		warmupBars: warmupUsed,
 		period: {
-			start: candles[0].timestamp,
-			end: candles[candles.length - 1].timestamp,
-			totalCandles: candles.length
+			start: testedCandles[0].timestamp,
+			end: testedCandles[testedCandles.length - 1].timestamp,
+			totalCandles: testedCandles.length
 		},
 		summary: {
 			totalTrades,
@@ -336,9 +411,15 @@ export async function runBacktest(params: BacktestParams): Promise<BacktestResul
 			totalR,
 			maxDrawdownR: Number(maxDrawdownR.toFixed(2)),
 			expectancyR,
-			avgHoldingBars
+			avgWinR,
+			avgLossR,
+			maxConsecutiveLosses,
+			avgHoldingBars,
+			buyHoldReturnPercent
 		},
+		byDirection,
+		byStrategy,
 		equityCurve,
-		trades: trades.reverse() // Newest trades first for UI table display
+		trades: trades.reverse()
 	};
 }

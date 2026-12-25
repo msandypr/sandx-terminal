@@ -22,10 +22,14 @@ export const GET: RequestHandler = async ({ url }) => {
 	const rawCandles = parseInt(url.searchParams.get('candles') || '500', 10);
 	const rawScore = parseInt(url.searchParams.get('minScore') || '70', 10);
 	const rawRr = parseFloat(url.searchParams.get('minRr') || '1.5');
+	const rawMaxHold = parseInt(url.searchParams.get('maxHold') || '36', 10);
+	const rawFee = parseFloat(url.searchParams.get('feePct') || '0.08');
 
 	const candleCount = Math.min(Math.max(Number.isNaN(rawCandles) ? 500 : rawCandles, 100), 1000);
 	const minScore = Math.min(Math.max(Number.isNaN(rawScore) ? 70 : rawScore, 50), 95);
-	const minRiskReward = Math.max(Number.isNaN(rawRr) ? 1.5 : rawRr, 1.0);
+	const minRiskReward = Math.min(Math.max(Number.isNaN(rawRr) ? 1.5 : rawRr, 1.0), 4.0);
+	const maxHoldingBars = Math.min(Math.max(Number.isNaN(rawMaxHold) ? 36 : rawMaxHold, 6), 120);
+	const feeRatePercent = Math.min(Math.max(Number.isNaN(rawFee) ? 0.08 : rawFee, 0), 0.5);
 
 	try {
 		const result = await runBacktest({
@@ -34,7 +38,9 @@ export const GET: RequestHandler = async ({ url }) => {
 			exchange,
 			candleCount,
 			minScore,
-			minRiskReward
+			minRiskReward,
+			maxHoldingBars,
+			feeRatePercent
 		});
 
 		return json({

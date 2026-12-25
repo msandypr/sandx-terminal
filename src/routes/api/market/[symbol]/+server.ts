@@ -1,5 +1,8 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { and, desc, eq, gte } from 'drizzle-orm';
+import { getDb } from '$lib/server/db';
+import { signals as signalsTable } from '$lib/server/db/schema';
 import {
 	fetchAndCacheKlines,
 	fetchDerivatives,
@@ -12,10 +15,13 @@ import { computeIndicators } from '$lib/indicators';
 import { detectMarketRegime } from '$lib/analysis/regime';
 import {
 	DEFAULT_EXCHANGE,
+	EXCHANGE_META,
+	isGoldSymbol,
 	isValidSymbol,
 	MTF_TIMEFRAMES,
 	parseExchange,
 	parseTimeframe,
+	TIMEFRAME_SECONDS,
 	type Candle,
 	type TimeframeAnalysis
 } from '$lib/types/market';
@@ -87,7 +93,33 @@ export const GET: RequestHandler = async ({ params, url }) => {
 					? c4h
 					: c1d;
 
-		const [levels] = await Promise.all([fetchKeyPriceLevels(symbol, exchange, c1d)]);
+		const needsBtcContext = symbol !== 'BTCUSDT' && !isGoldSymbol(symbol);
+		const [levels, btcCandles] = await Promise.all([
+			fetchKeyPriceLevels(symbol, exchange, c1d),
+			needsBtcContext
+				? fetchAndCacheKlines('BTCUSDT', '4h', 250, exchange).catch(() => [])
+				: Promise.resolve([])
+		]);
+
+		let btcBias: 'BULLISH' | 'BEARISH' | 'NEUTRAL' | null = null;
+		if (needsBtcContext && btcCandles.length >= 50) {
+			const btcClosed =
+				btcCandles[btcCandles.length - 1].timestamp + TIMEFRAME_SECONDS['4h'] * 1000 > Date.now()
+					? btcCandles.slice(0, -1)
+					: btcCandles;
+			if (btcClosed.length >= 50) {
+				const btcInd = computeIndicators(btcClosed);
+				const btcReg = detectMarketRegime(btcClosed, btcInd);
+				if (btcReg.regime === 'TRENDING_BULL') btcBias = 'BULLISH';
+				else if (btcReg.regime === 'TRENDING_BEAR') btcBias = 'BEARISH';
+				else btcBias = 'NEUTRAL';
+			}
+		}
+
+		const tfMs = (TIMEFRAME_SECONDS[requestedTf] ?? 3600) * 1000;
+		const lastActiveTs =
+			activeCandles.length > 0 ? activeCandles[activeCandles.length - 1].timestamp : 0;
+		const liveCandleOpen = lastActiveTs + tfMs > Date.now();
 
 		const signal = generateSignal({
 			symbol,
@@ -95,8 +127,59 @@ export const GET: RequestHandler = async ({ params, url }) => {
 			candles: activeCandles,
 			derivatives,
 			htfCandles,
-			oiHistory
+			oiHistory,
+			levels,
+			btcBias,
+			liveCandleOpen,
+			hasDerivatives: EXCHANGE_META[exchange].hasDerivatives
 		});
+
+		// Persist actionable signals (LONG/SHORT) once per candle bucket to track real history.
+		if (signal.direction === 'LONG' || signal.direction === 'SHORT') {
+			try {
+				const db = getDb();
+				const bucketMs = (TIMEFRAME_SECONDS[requestedTf] ?? 3600) * 1000;
+				const since = Date.now() - bucketMs;
+				const existing = db
+					.select({ id: signalsTable.id })
+					.from(signalsTable)
+					.where(
+						and(
+							eq(signalsTable.symbol, symbol),
+							eq(signalsTable.timeframe, requestedTf),
+							eq(signalsTable.direction, signal.direction),
+							gte(signalsTable.createdAt, since)
+						)
+					)
+					.orderBy(desc(signalsTable.createdAt))
+					.limit(1)
+					.all();
+
+				if (existing.length === 0) {
+					db.insert(signalsTable)
+						.values({
+							id: signal.id,
+							symbol,
+							timeframe: requestedTf,
+							direction: signal.direction,
+							score: signal.score,
+							probability: signal.probability,
+							expectedValue: signal.expectancy,
+							entry: signal.entry,
+							stopLoss: signal.stopLoss,
+							takeProfit: signal.takeProfit,
+							riskReward: signal.riskReward,
+							strategy: signal.strategy,
+							reasons: JSON.stringify(signal.reasons),
+							risks: JSON.stringify(signal.risks),
+							createdAt: signal.createdAt
+						})
+						.run();
+				}
+			} catch (logErr) {
+				console.warn('[Signal Log Warning]', logErr);
+			}
+		}
 
 		return json({
 			success: true,

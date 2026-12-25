@@ -134,6 +134,8 @@ async function fetchExchangeSymbols(exchange: ExchangeId): Promise<MarketSymbolS
 
 export const GET: RequestHandler = async ({ url }) => {
 	const query = (url.searchParams.get('q') || '').trim().toUpperCase();
+	const rawLimit = parseInt(url.searchParams.get('limit') || '50', 10);
+	const limit = Math.min(Math.max(Number.isNaN(rawLimit) ? 50 : rawLimit, 10), 500);
 	const requested = parseExchange(url.searchParams.get('exchange'), DEFAULT_EXCHANGE);
 	if (!requested) {
 		return json({ success: false, symbols: [], error: 'Invalid exchange' }, { status: 400 });
@@ -162,7 +164,7 @@ export const GET: RequestHandler = async ({ url }) => {
 				exchange: ex,
 				fallbackFrom: ex !== requested ? requested : null,
 				total: results.length,
-				symbols: results.slice(0, 50)
+				symbols: results.slice(0, limit)
 			});
 		} catch (err) {
 			lastErr = err;

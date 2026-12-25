@@ -360,20 +360,30 @@ export async function fetchDerivatives(
 
 		if (exchange === 'bingx_perp') {
 			const bxSym = toBingxSymbol(safeSymbol);
-			const json = await fetchJsonWithTimeout(
-				`${BINGX_API_BASE}/openApi/swap/v2/quote/ticker?symbol=${bxSym}`
-			);
-			const item = json.data;
+			const [tickerJson, premiumJson, oiJson] = await Promise.all([
+				fetchJsonWithTimeout(`${BINGX_API_BASE}/openApi/swap/v2/quote/ticker?symbol=${bxSym}`),
+				fetchJsonWithTimeout(
+					`${BINGX_API_BASE}/openApi/swap/v2/quote/premiumIndex?symbol=${bxSym}`
+				).catch(() => null),
+				fetchJsonWithTimeout(
+					`${BINGX_API_BASE}/openApi/swap/v2/quote/openInterest?symbol=${bxSym}`
+				).catch(() => null)
+			]);
+			const item = tickerJson.data;
 			if (!item) throw new Error('BingX Perp ticker missing');
+			const prem = premiumJson?.data;
+			const oiData = oiJson?.data;
 			const lastPrice = parseFloat(item.lastPrice || '0');
+			const markPrice = prem ? parseFloat(prem.markPrice || lastPrice) : lastPrice;
+			const openInterest = oiData ? parseFloat(oiData.openInterest || '0') : 0;
 			return {
 				symbol: safeSymbol,
-				openInterest: 0,
-				openInterestValue: 0,
-				fundingRate: 0,
-				nextFundingTime: 0,
-				markPrice: lastPrice,
-				indexPrice: lastPrice,
+				openInterest,
+				openInterestValue: openInterest, // BingX swap openInterest is reported in quote USDT notional.
+				fundingRate: prem ? parseFloat(prem.lastFundingRate || '0') : 0,
+				nextFundingTime: prem ? Number(prem.nextFundingTime || 0) : 0,
+				markPrice,
+				indexPrice: prem ? parseFloat(prem.indexPrice || lastPrice) : lastPrice,
 				priceChange24h: parseFloat(item.priceChange || '0'),
 				priceChangePercent24h: parseFloat(item.priceChangePercent || '0'),
 				high24h: parseFloat(item.highPrice || '0'),
