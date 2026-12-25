@@ -39,7 +39,7 @@
 				<button
 					type="button"
 					onclick={() => (isOpen = false)}
-					class="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.08] text-[#98989d] transition-colors hover:bg-white/[0.14] hover:text-white focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none"
+					class="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.08] text-[#98989d] transition-colors hover:bg-white/[0.14] hover:text-white focus-visible:ring-2 focus-visible:ring-[#30d158] focus-visible:outline-none"
 					aria-label="Tutup menu"
 				>
 					<X class="h-4 w-4" aria-hidden="true" />

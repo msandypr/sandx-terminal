@@ -22,8 +22,8 @@
 	);
 
 	const tabClass = (active: boolean) =>
-		`relative flex flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0a84ff] ${
-			active ? 'text-[#0a84ff]' : 'text-[#8e8e93] active:text-[#f5f5f7]'
+		`relative flex flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#30d158] ${
+			active ? 'text-[#30d158]' : 'text-[#8e8e93] active:text-[#f5f5f7]'
 		}`;
 </script>
 
@@ -33,7 +33,7 @@
 			href={resolve('/scanner')}
 			onclick={() => (isMoreOpen = false)}
 			class="flex items-center gap-3 rounded-xl px-3 py-3 transition-colors {pathname === '/scanner'
-				? 'bg-[#0a84ff] text-white'
+				? 'btn-kumo text-white'
 				: 'bg-[#1c1c1e] text-[#f5f5f7] active:bg-[#2c2c2e]'}"
 		>
 			<RadioTower class="h-5 w-5 shrink-0" aria-hidden="true" />
@@ -54,7 +54,7 @@
 			onclick={() => (isMoreOpen = false)}
 			class="flex items-center gap-3 rounded-xl px-3 py-3 transition-colors {pathname ===
 			'/backtest'
-				? 'bg-[#0a84ff] text-white'
+				? 'btn-kumo text-white'
 				: 'bg-[#1c1c1e] text-[#f5f5f7] active:bg-[#2c2c2e]'}"
 		>
 			<History class="h-5 w-5 shrink-0" aria-hidden="true" />
@@ -65,7 +65,7 @@
 			href={resolve('/guide')}
 			onclick={() => (isMoreOpen = false)}
 			class="flex items-center gap-3 rounded-xl px-3 py-3 transition-colors {pathname === '/guide'
-				? 'bg-[#0a84ff] text-white'
+				? 'btn-kumo text-white'
 				: 'bg-[#1c1c1e] text-[#f5f5f7] active:bg-[#2c2c2e]'}"
 		>
 			<BookOpen class="h-5 w-5 shrink-0" aria-hidden="true" />

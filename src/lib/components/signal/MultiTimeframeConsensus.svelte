@@ -41,8 +41,8 @@
 			<button
 				type="button"
 				onclick={() => onSelectTimeframe?.(item.timeframe)}
-				class="flex flex-col items-center justify-center gap-1.5 rounded-2xl px-3 py-3 text-center transition-colors focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none {isCurrent
-					? 'bg-[#0a84ff] text-white'
+				class="flex flex-col items-center justify-center gap-1.5 rounded-2xl px-3 py-3 text-center transition-colors focus-visible:ring-2 focus-visible:ring-[#30d158] focus-visible:outline-none {isCurrent
+					? 'btn-kumo text-white'
 					: 'bg-[#141416] text-[#d1d1d6] hover:bg-[#2c2c2e]'}"
 			>
 				<span class="text-[12px] font-semibold tabular-nums">{item.timeframe.toUpperCase()}</span>

@@ -133,7 +133,7 @@
 				<button
 					type="button"
 					onclick={() => (isOpen = false)}
-					class="flex h-8 w-8 items-center justify-center rounded-full bg-[#2c2c2e] text-[#98989d] transition-colors hover:bg-[#3a3a3c] hover:text-white focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none"
+					class="flex h-8 w-8 items-center justify-center rounded-full bg-[#2c2c2e] text-[#98989d] transition-colors hover:bg-[#3a3a3c] hover:text-white focus-visible:ring-2 focus-visible:ring-[#30d158] focus-visible:outline-none"
 					aria-label="Tutup kalkulator posisi"
 				>
 					<X class="h-4 w-4" aria-hidden="true" />
@@ -153,7 +153,7 @@
 									maximumFractionDigits: 2
 								})}
 							</div>
-							<div class="mt-0.5 text-[13px] font-medium text-[#64d2ff] tabular-nums">
+							<div class="mt-0.5 text-[13px] font-medium text-[#5ee580] tabular-nums">
 								{positionQtyCoin.toFixed(4)}
 								{coinLabel}
 							</div>
@@ -202,7 +202,7 @@
 							oninput={handleEquityChange}
 							min="10"
 							step="100"
-							class="w-32 rounded-xl border-0 bg-[#2c2c2e] px-3 py-1.5 text-right text-[14px] font-semibold text-white tabular-nums focus:ring-2 focus:ring-[#0a84ff] focus:outline-none"
+							class="w-32 rounded-xl border-0 bg-[#2c2c2e] px-3 py-1.5 text-right text-[14px] font-semibold text-white tabular-nums focus:ring-2 focus:ring-[#30d158] focus:outline-none"
 						/>
 					</label>
 
@@ -220,7 +220,7 @@
 									onclick={() => handleRiskChange(r)}
 									class="rounded-lg py-1.5 text-[12px] font-semibold tabular-nums transition-colors {riskPercent ===
 									r
-										? 'bg-[#0a84ff] text-white'
+										? 'btn-kumo text-white'
 										: 'text-[#98989d] hover:bg-white/[0.06] hover:text-white'}"
 								>
 									{r}%
@@ -272,7 +272,7 @@
 				<button
 					type="button"
 					onclick={() => (isOpen = false)}
-					class="rounded-full bg-[#0a84ff] px-4 py-1.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#0071e3]"
+					class="btn-kumo px-4 py-1.5 text-[13px] font-semibold"
 				>
 					Selesai
 				</button>

@@ -167,7 +167,7 @@
 				<button
 					type="button"
 					onclick={() => (isOpen = false)}
-					class="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.08] text-[#98989d] transition-colors hover:bg-white/[0.14] hover:text-white focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none"
+					class="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.08] text-[#98989d] transition-colors hover:bg-white/[0.14] hover:text-white focus-visible:ring-2 focus-visible:ring-[#30d158] focus-visible:outline-none"
 					aria-label="Tutup pencarian"
 				>
 					<X class="h-4 w-4" aria-hidden="true" />
@@ -233,7 +233,7 @@
 							}}
 							class="flex w-full items-center justify-between rounded-xl px-3 py-2.5 transition-colors select-none {selectedIndex ===
 							index
-								? 'bg-[#0a84ff]/20 ring-1 ring-[#0a84ff]/60'
+								? 'bg-[#30d158]/16 ring-1 ring-[#30d158]/55'
 								: marketStore.symbol === item.symbol
 									? 'bg-[#2c2c2e]'
 									: 'hover:bg-white/[0.05]'}"

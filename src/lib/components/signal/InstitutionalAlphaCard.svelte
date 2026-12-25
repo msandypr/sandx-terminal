@@ -116,7 +116,7 @@
 					type="button"
 					onclick={() => toggle(row.key)}
 					aria-expanded={expanded}
-					class="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-white/[0.03] focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none focus-visible:ring-inset"
+					class="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-white/[0.03] focus-visible:ring-2 focus-visible:ring-[#30d158] focus-visible:outline-none focus-visible:ring-inset"
 				>
 					<span class="text-[13px] text-[#d1d1d6]">{row.label}</span>
 					<span class="flex items-center gap-2">
@@ -146,7 +146,7 @@
 			<span>Sesi aktif</span>
 			<span
 				class="font-medium {institutional.session.isHighVolumeWindow
-					? 'text-[#64d2ff]'
+					? 'text-[#30d158]'
 					: 'text-[#d1d1d6]'}"
 			>
 				{institutional.session.label}

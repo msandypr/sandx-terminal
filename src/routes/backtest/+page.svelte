@@ -1,27 +1,23 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { marketStore } from '$lib/stores/market.svelte';
 	import {
 		EXCHANGE_META,
 		VALID_EXCHANGES,
+		isGoldSymbol,
 		type ExchangeId,
 		type Timeframe
 	} from '$lib/types/market';
 	import { formatPrice } from '$lib/utils';
 	import {
-		History,
 		Play,
 		RefreshCw,
-		TrendingUp,
-		TrendingDown,
 		ShieldAlert,
-		CheckCircle2,
-		XCircle,
-		Clock,
-		BarChart2,
-		Award,
-		Percent,
-		Flame
+		Download,
+		ArrowRightLeft,
+		ChevronRight
 	} from 'lucide-svelte';
 
 	type BacktestTrade = {
@@ -46,13 +42,29 @@
 	type EquityPoint = {
 		timestamp: number;
 		equityR: number;
+		drawdownR: number;
 		pnlPercent: number;
 		tradeNum: number;
+		status?: 'WIN' | 'LOSS' | 'TIMEOUT';
+	};
+
+	type BreakdownStats = {
+		label: string;
+		trades: number;
+		wins: number;
+		winRate: number;
+		totalR: number;
 	};
 
 	type BacktestResult = {
 		symbol: string;
 		timeframe: Timeframe;
+		exchange: ExchangeId;
+		fallbackFrom: ExchangeId | null;
+		feeRatePercent: number;
+		maxHoldingBars: number;
+		minRiskReward: number;
+		warmupBars: number;
 		period: {
 			start: number;
 			end: number;
@@ -68,24 +80,42 @@
 			totalR: number;
 			maxDrawdownR: number;
 			expectancyR: number;
+			avgWinR: number;
+			avgLossR: number;
+			maxConsecutiveLosses: number;
 			avgHoldingBars: number;
+			buyHoldReturnPercent: number;
 		};
+		byDirection: BreakdownStats[];
+		byStrategy: BreakdownStats[];
 		equityCurve: EquityPoint[];
 		trades: BacktestTrade[];
 	};
 
-	// Form parameters
 	let symbol = $state(marketStore.symbol || 'BTCUSDT');
 	let exchange = $state<ExchangeId>(marketStore.exchange);
 	let timeframe = $state<Timeframe>('1h');
 	let candleCount = $state<number>(500);
 	let minScore = $state<number>(70);
+	let minRr = $state<number>(1.5);
+	let maxHold = $state<number>(36);
+	let feePct = $state<number>(0.08);
 
 	let loading = $state(false);
 	let error = $state<string | null>(null);
 	let backtestData = $state<BacktestResult | null>(null);
+	let hoveredIndex = $state<number | null>(null);
 
-	const coinPresets = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XAUUSDT', 'DOGEUSDT', 'SUIUSDT'];
+	const coinPresets: { symbol: string; label: string; exchange?: ExchangeId }[] = [
+		{ symbol: 'BTCUSDT', label: 'BTC' },
+		{ symbol: 'ETHUSDT', label: 'ETH' },
+		{ symbol: 'SOLUSDT', label: 'SOL' },
+		{ symbol: 'PAXGUSDT', label: 'PAXG', exchange: 'binance_spot' },
+		{ symbol: 'XAUTUSDT', label: 'XAUT', exchange: 'binance_spot' },
+		{ symbol: 'XAUUSDT', label: 'XAU', exchange: 'binance_perp' },
+		{ symbol: 'DOGEUSDT', label: 'DOGE' },
+		{ symbol: 'SUIUSDT', label: 'SUI' }
+	];
 	const backtestTimeframes: Timeframe[] = ['15m', '30m', '1h', '4h', '12h', '1d'];
 	let fetchController: AbortController | null = null;
 
@@ -103,22 +133,33 @@
 		fetchController = controller;
 		loading = true;
 		error = null;
+		hoveredIndex = null;
+		const normalizedSymbol = symbol.trim().toUpperCase();
+		symbol = normalizedSymbol;
 		try {
-			const res = await fetch(
-				`/api/backtest?symbol=${symbol}&timeframe=${timeframe}&candles=${candleCount}&minScore=${minScore}&minRr=1.5&exchange=${exchange}`,
-				{ signal: controller.signal }
-			);
+			const params = new URLSearchParams({
+				symbol: normalizedSymbol,
+				timeframe,
+				candles: String(candleCount),
+				minScore: String(minScore),
+				minRr: String(minRr),
+				maxHold: String(maxHold),
+				feePct: String(feePct),
+				exchange
+			});
+			const res = await fetch(`/api/backtest?${params.toString()}`, {
+				signal: controller.signal
+			});
 			const json = await res.json();
 			if (controller.signal.aborted) return;
 			if (json.success && json.data) {
 				backtestData = json.data;
 			} else {
-				throw new Error(json.error || 'Backtest failed');
+				throw new Error(json.error || 'Backtest gagal dijalankan');
 			}
 		} catch (err: unknown) {
 			if (err instanceof DOMException && err.name === 'AbortError') return;
-			console.error('[Backtest Error]:', err);
-			error = err instanceof Error ? err.message : 'Failed to run backtest simulation';
+			error = err instanceof Error ? err.message : 'Gagal menjalankan simulasi backtest';
 		} finally {
 			if (!controller.signal.aborted) {
 				loading = false;
@@ -126,465 +167,725 @@
 		}
 	}
 
+	function openInChart(targetSymbol: string, targetTf: Timeframe, targetEx: ExchangeId) {
+		marketStore.setSymbol(targetSymbol, targetTf, targetEx);
+		goto(resolve(isGoldSymbol(targetSymbol) ? '/gold' : '/chart'));
+	}
+
+	function exportCsv() {
+		if (!backtestData || backtestData.trades.length === 0) return;
+		const header = [
+			'No',
+			'Entry Time',
+			'Exit Time',
+			'Direction',
+			'Entry',
+			'Stop Loss',
+			'Take Profit',
+			'Exit',
+			'R-Multiple',
+			'PnL %',
+			'Holding Bars',
+			'Status',
+			'Score',
+			'Strategy'
+		];
+		const escapeCell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+		const rows = [...backtestData.trades]
+			.reverse()
+			.map((t) =>
+				[
+					t.tradeNum,
+					new Date(t.entryTime).toISOString(),
+					new Date(t.exitTime).toISOString(),
+					t.direction,
+					t.entryPrice,
+					t.stopLoss,
+					t.takeProfit,
+					t.exitPrice,
+					t.rMultiple,
+					t.pnlPercent,
+					t.holdingBars,
+					t.status,
+					t.score,
+					t.strategy
+				]
+					.map(escapeCell)
+					.join(',')
+			);
+		const csv = [header.join(','), ...rows].join('\n');
+		const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = `sandx-backtest-${backtestData.symbol}-${backtestData.timeframe}.csv`;
+		document.body.appendChild(a);
+		a.click();
+		document.body.removeChild(a);
+		URL.revokeObjectURL(url);
+	}
+
 	function formatDate(ts: number) {
-		const d = new Date(ts);
-		return d.toLocaleDateString('en-US', {
+		return new Date(ts).toLocaleDateString('id-ID', {
+			day: '2-digit',
 			month: 'short',
-			day: 'numeric',
 			hour: '2-digit',
 			minute: '2-digit'
 		});
 	}
 
-	// SVG Equity Curve Calculations
-	let chartPoints = $derived.by(() => {
-		if (!backtestData || backtestData.equityCurve.length < 2) return '';
+	function statusBadgeClass(status: BacktestTrade['status']): string {
+		if (status === 'WIN') return 'bg-[#30d158]/15 text-[#30d158]';
+		if (status === 'LOSS') return 'bg-[#ff453a]/15 text-[#ff453a]';
+		return 'bg-[#ffd60a]/12 text-[#ffd60a]';
+	}
+
+	function statusDotColor(status?: 'WIN' | 'LOSS' | 'TIMEOUT'): string {
+		if (status === 'WIN') return '#30d158';
+		if (status === 'LOSS') return '#ff453a';
+		return '#ffd60a';
+	}
+
+	// Equity & Drawdown SVG coordinates
+	const EQ_W = 800;
+	const EQ_H = 200;
+	const EQ_PAD_X = 44;
+	const EQ_PAD_Y = 20;
+	const DD_H = 74;
+	const DD_PAD_Y = 10;
+
+	let equityChart = $derived.by(() => {
+		if (!backtestData || backtestData.equityCurve.length < 2) return null;
 		const curve = backtestData.equityCurve;
-		const values = curve.map((p) => p.equityR);
-		const minVal = Math.min(...values, 0);
-		const maxVal = Math.max(...values, 0);
+		const eqVals = curve.map((p) => p.equityR);
+		const minVal = Math.min(...eqVals, 0);
+		const maxVal = Math.max(...eqVals, 0);
 		const range = maxVal - minVal === 0 ? 1 : maxVal - minVal;
 
-		const width = 800;
-		const height = 180;
-		const padding = 20;
+		const ddVals = curve.map((p) => p.drawdownR);
+		const minDd = Math.min(...ddVals, -0.5);
 
-		return curve
-			.map((p, idx) => {
-				const x = padding + (idx / (curve.length - 1)) * (width - padding * 2);
-				const y = height - padding - ((p.equityR - minVal) / range) * (height - padding * 2);
-				return `${x.toFixed(1)},${y.toFixed(1)}`;
-			})
-			.join(' ');
+		const coords = curve.map((p, idx) => {
+			const x = EQ_PAD_X + (idx / (curve.length - 1)) * (EQ_W - EQ_PAD_X - 16);
+			const y = EQ_H - EQ_PAD_Y - ((p.equityR - minVal) / range) * (EQ_H - EQ_PAD_Y * 2);
+			const ddY = DD_PAD_Y + (p.drawdownR / minDd) * (DD_H - DD_PAD_Y * 2);
+			return { ...p, x, y, ddY };
+		});
+
+		const zeroY = EQ_H - EQ_PAD_Y - ((0 - minVal) / range) * (EQ_H - EQ_PAD_Y * 2);
+		const polyline = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+		const ddPolyline = coords.map((c) => `${c.x.toFixed(1)},${c.ddY.toFixed(1)}`).join(' ');
+		const firstX = coords[0].x.toFixed(1);
+		const lastX = coords[coords.length - 1].x.toFixed(1);
+		const ddArea = `${firstX},${DD_PAD_Y} ${ddPolyline} ${lastX},${DD_PAD_Y}`;
+
+		return { coords, zeroY, minVal, maxVal, minDd, polyline, ddPolyline, ddArea };
 	});
 
-	let zeroLineY = $derived.by(() => {
-		if (!backtestData || backtestData.equityCurve.length < 2) return 90;
-		const values = backtestData.equityCurve.map((p) => p.equityR);
-		const minVal = Math.min(...values, 0);
-		const maxVal = Math.max(...values, 0);
-		const range = maxVal - minVal === 0 ? 1 : maxVal - minVal;
-
-		const height = 180;
-		const padding = 20;
-		return height - padding - ((0 - minVal) / range) * (height - padding * 2);
-	});
+	let hoveredPoint = $derived(
+		equityChart && hoveredIndex !== null ? (equityChart.coords[hoveredIndex] ?? null) : null
+	);
 </script>
 
 <svelte:head>
 	<title>Backtest Simulator · SANDX Terminal</title>
 </svelte:head>
 
-<div class="mx-auto flex max-w-[1920px] flex-col gap-3.5 pb-12">
-	<!-- Page Header -->
-	<div
-		class="flex flex-col justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#1c1c1e] p-4 md:flex-row md:items-center"
-	>
+<div class="mx-auto flex max-w-7xl flex-col gap-4 pb-12">
+	<!-- Calm Page Header -->
+	<div class="flex flex-wrap items-end justify-between gap-3 px-1 pt-1">
 		<div>
 			<div class="flex flex-wrap items-center gap-2">
-				<History class="h-5 w-5 text-[#0a84ff]" aria-hidden="true" />
-				<h1 class="text-[16px] font-bold tracking-tight text-white sm:text-[18px]">
-					Backtest Simulator
-				</h1>
-				<span
-					class="rounded-md bg-[#0a84ff]/15 px-2 py-0.5 text-[10px] font-semibold text-[#64d2ff]"
-				>
-					Walk-Forward Engine
-				</span>
+				<h1 class="text-[24px] font-bold tracking-tight text-white">Backtest Simulator</h1>
+				{#if backtestData}
+					<span
+						class="rounded-full bg-[#1c1c1e] px-2.5 py-0.5 text-[12px] font-medium text-[#d1d1d6]"
+					>
+						{EXCHANGE_META[backtestData.exchange].label}
+					</span>
+					{#if backtestData.fallbackFrom}
+						<span
+							class="inline-flex items-center gap-1 rounded-full bg-[#ffd60a]/12 px-2.5 py-0.5 text-[11px] font-medium text-[#ffd60a]"
+						>
+							<ArrowRightLeft class="h-3 w-3" aria-hidden="true" />
+							Fallback dari {EXCHANGE_META[backtestData.fallbackFrom].label}
+						</span>
+					{/if}
+				{/if}
 			</div>
-			<p class="mt-1 text-[12px] text-[#98989d]">
-				Simulasi setup trading pada candle historis tanpa lookahead bias untuk crypto dan Gold
-				(XAU).
+			<p class="mt-0.5 text-[13px] text-[#8e8e93]">
+				Simulasi historis tanpa lookahead bias dengan warm-up EMA 200, HTF 4x, dan biaya transaksi.
 			</p>
 		</div>
 
-		<!-- Quick Presets -->
-		<div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-			<span class="mr-1 text-[10px] font-semibold text-[#8e8e93] uppercase">Preset:</span>
-			{#each coinPresets as cp (cp)}
+		<!-- Presets -->
+		<div class="flex flex-wrap items-center gap-1.5">
+			{#each coinPresets as preset (preset.symbol)}
 				<button
 					type="button"
 					onclick={() => {
-						symbol = cp;
-						if (cp === 'XAUUSDT') exchange = 'binance_perp';
+						symbol = preset.symbol;
+						if (preset.exchange) exchange = preset.exchange;
 						runSimulation();
 					}}
-					class="rounded-lg px-2.5 py-1 font-medium transition-colors {symbol === cp
-						? cp === 'XAUUSDT'
-							? 'bg-[#ffd60a] font-semibold text-black'
-							: 'bg-[#0a84ff] font-semibold text-white'
-						: 'bg-[#2c2c2e] text-[#d1d1d6] hover:bg-[#3a3a3c] hover:text-white'}"
+					class="cursor-pointer rounded-full px-3 py-1 text-[12px] font-medium transition-colors {symbol ===
+					preset.symbol
+						? isGoldSymbol(preset.symbol)
+							? 'btn-kumo-gold font-semibold'
+							: 'btn-kumo font-semibold text-white'
+						: 'bg-[#1c1c1e] text-[#98989d] hover:bg-[#2c2c2e] hover:text-white'}"
 				>
-					{cp.replace('USDT', '')}
+					{preset.label}
 				</button>
 			{/each}
 		</div>
 	</div>
 
-	<!-- Configuration Controls Form -->
-	<div
-		class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#1c1c1e] p-3.5 text-[12px] sm:p-4"
-	>
-		<div class="flex flex-wrap items-center gap-3 sm:gap-4">
-			<!-- Symbol Input -->
-			<div class="flex items-center gap-2">
-				<span class="text-[11px] font-semibold text-[#8e8e93]">Pair</span>
+	<!-- Configuration Controls Card -->
+	<div class="flex flex-col gap-3 rounded-[20px] border border-white/[0.06] bg-[#1c1c1e] p-4">
+		<div class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
+			<label class="flex flex-col gap-1">
+				<span class="text-[11px] font-medium text-[#8e8e93]">Pair</span>
 				<input
 					type="text"
 					bind:value={symbol}
 					placeholder="BTCUSDT"
-					class="w-28 rounded-lg border-0 bg-[#141416] px-2.5 py-1.5 text-[12px] font-semibold text-white uppercase focus:ring-2 focus:ring-[#0a84ff] focus:outline-none"
+					class="w-full rounded-xl bg-[#141416] px-3 py-2 text-[13px] font-semibold text-white uppercase focus:ring-2 focus:ring-[#30d158] focus:outline-none"
 				/>
-			</div>
+			</label>
 
-			<!-- Exchange Select -->
-			<div class="flex items-center gap-2">
-				<span class="text-[11px] font-semibold text-[#8e8e93]">Exchange</span>
+			<label class="flex flex-col gap-1 lg:col-span-2">
+				<span class="text-[11px] font-medium text-[#8e8e93]">Exchange</span>
 				<select
-					aria-label="Pilih exchange backtest"
 					bind:value={exchange}
-					class="rounded-lg border-0 bg-[#141416] py-1.5 pr-8 pl-2.5 text-[12px] font-medium text-[#f5f5f7] focus:ring-2 focus:ring-[#0a84ff] focus:outline-none"
+					class="w-full cursor-pointer rounded-xl bg-[#141416] py-2 pr-8 pl-3 text-[13px] font-medium text-[#f5f5f7] focus:ring-2 focus:ring-[#30d158] focus:outline-none"
 				>
 					{#each VALID_EXCHANGES as ex (ex)}
 						<option value={ex}>{EXCHANGE_META[ex].label}</option>
 					{/each}
 				</select>
-			</div>
+			</label>
 
-			<!-- Timeframe Pills (aligned with active Chart timeframes) -->
-			<div class="flex flex-wrap items-center gap-1">
-				<span class="mr-1 hidden text-[11px] font-semibold text-[#8e8e93] sm:inline">TF</span>
+			<label class="flex flex-col gap-1">
+				<span class="text-[11px] font-medium text-[#8e8e93]">Candle</span>
+				<select
+					bind:value={candleCount}
+					class="w-full cursor-pointer rounded-xl bg-[#141416] py-2 pr-8 pl-3 text-[13px] font-medium text-[#f5f5f7] tabular-nums focus:ring-2 focus:ring-[#30d158] focus:outline-none"
+				>
+					{#each [300, 500, 1000] as const as count (count)}
+						<option value={count}>{count}</option>
+					{/each}
+				</select>
+			</label>
+
+			<label class="flex flex-col gap-1">
+				<span class="text-[11px] font-medium text-[#8e8e93]">Min skor</span>
+				<select
+					bind:value={minScore}
+					class="w-full cursor-pointer rounded-xl bg-[#141416] py-2 pr-8 pl-3 text-[13px] font-medium text-[#f5f5f7] tabular-nums focus:ring-2 focus:ring-[#30d158] focus:outline-none"
+				>
+					{#each [65, 70, 75, 80] as const as s (s)}
+						<option value={s}>≥ {s}</option>
+					{/each}
+				</select>
+			</label>
+
+			<label class="flex flex-col gap-1">
+				<span class="text-[11px] font-medium text-[#8e8e93]">Min R:R</span>
+				<select
+					bind:value={minRr}
+					class="w-full cursor-pointer rounded-xl bg-[#141416] py-2 pr-8 pl-3 text-[13px] font-medium text-[#f5f5f7] tabular-nums focus:ring-2 focus:ring-[#30d158] focus:outline-none"
+				>
+					{#each [1.0, 1.5, 2.0, 2.5] as const as r (r)}
+						<option value={r}>{r.toFixed(1)}R</option>
+					{/each}
+				</select>
+			</label>
+
+			<label class="flex flex-col gap-1">
+				<span class="text-[11px] font-medium text-[#8e8e93]">Max hold</span>
+				<select
+					bind:value={maxHold}
+					class="w-full cursor-pointer rounded-xl bg-[#141416] py-2 pr-8 pl-3 text-[13px] font-medium text-[#f5f5f7] tabular-nums focus:ring-2 focus:ring-[#30d158] focus:outline-none"
+				>
+					{#each [24, 36, 48, 72] as const as bars (bars)}
+						<option value={bars}>{bars} bar</option>
+					{/each}
+				</select>
+			</label>
+
+			<label class="flex flex-col gap-1">
+				<span class="text-[11px] font-medium text-[#8e8e93]">Fee+slip</span>
+				<select
+					bind:value={feePct}
+					class="w-full cursor-pointer rounded-xl bg-[#141416] py-2 pr-8 pl-3 text-[13px] font-medium text-[#f5f5f7] tabular-nums focus:ring-2 focus:ring-[#30d158] focus:outline-none"
+				>
+					{#each [0.04, 0.08, 0.12, 0.2] as const as fee (fee)}
+						<option value={fee}>{fee}%</option>
+					{/each}
+				</select>
+			</label>
+		</div>
+
+		<div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+			<div class="flex flex-wrap items-center gap-1 rounded-xl bg-[#141416] p-1">
 				{#each backtestTimeframes as tf (tf)}
 					<button
 						type="button"
 						onclick={() => (timeframe = tf)}
-						class="min-w-[34px] rounded-lg px-2 py-1 text-[11px] font-medium tabular-nums transition-colors {timeframe ===
+						class="min-w-[38px] cursor-pointer rounded-lg px-2.5 py-1 text-[12px] font-medium tabular-nums transition-colors {timeframe ===
 						tf
-							? 'bg-[#0a84ff] font-semibold text-white'
-							: 'bg-[#141416] text-[#98989d] hover:bg-[#2c2c2e] hover:text-white'}"
+							? 'btn-kumo text-white'
+							: 'text-[#98989d] hover:text-white'}"
 					>
 						{tf.toUpperCase()}
 					</button>
 				{/each}
 			</div>
 
-			<!-- Sample Size -->
-			<div class="flex items-center gap-1">
-				<span class="mr-1 hidden text-[11px] font-semibold text-[#8e8e93] sm:inline">Candle</span>
-				{#each [300, 500, 1000] as const as count (count)}
-					<button
-						type="button"
-						onclick={() => (candleCount = count)}
-						class="rounded-lg px-2 py-1 text-[11px] tabular-nums transition-colors {candleCount ===
-						count
-							? 'bg-[#2c2c2e] font-semibold text-white'
-							: 'bg-[#141416] text-[#98989d] hover:bg-[#2c2c2e] hover:text-white'}"
-					>
-						{count}
-					</button>
-				{/each}
-			</div>
-
-			<!-- Min Score -->
-			<div class="flex items-center gap-1">
-				<span class="mr-1 hidden text-[11px] font-semibold text-[#8e8e93] sm:inline">Min Score</span
-				>
-				{#each [65, 70, 75, 80] as const as score (score)}
-					<button
-						type="button"
-						onclick={() => (minScore = score)}
-						class="rounded-lg px-2 py-1 text-[11px] tabular-nums transition-colors {minScore ===
-						score
-							? 'bg-[#ffd60a]/15 font-semibold text-[#ffd60a]'
-							: 'bg-[#141416] text-[#98989d] hover:bg-[#2c2c2e] hover:text-white'}"
-					>
-						&ge;{score}
-					</button>
-				{/each}
-			</div>
+			<button
+				type="button"
+				onclick={runSimulation}
+				disabled={loading}
+				class="btn-kumo inline-flex cursor-pointer items-center gap-2 px-5 py-2 text-[13px] font-semibold disabled:opacity-50"
+			>
+				{#if loading}
+					<RefreshCw class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+					<span>Menjalankan...</span>
+				{:else}
+					<Play class="h-3.5 w-3.5 fill-white" aria-hidden="true" />
+					<span>Jalankan backtest</span>
+				{/if}
+			</button>
 		</div>
-
-		<!-- Run Simulation Button -->
-		<button
-			type="button"
-			onclick={runSimulation}
-			disabled={loading}
-			class="flex shrink-0 items-center gap-1.5 rounded-xl bg-[#0a84ff] px-4 py-2 text-[12px] font-semibold text-white transition-colors hover:bg-[#0071e3] disabled:opacity-50"
-		>
-			{#if loading}
-				<RefreshCw class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-				<span>Simulating...</span>
-			{:else}
-				<Play class="h-3.5 w-3.5 fill-white" aria-hidden="true" />
-				<span>Run Backtest</span>
-			{/if}
-		</button>
 	</div>
 
-	<!-- Results Section -->
 	{#if error}
 		<div
-			class="flex items-center justify-center gap-2 rounded-xl border border-rose-900/60 bg-rose-950/30 p-6 text-rose-400"
+			class="flex items-center justify-center gap-2 rounded-[20px] border border-[#ff453a]/25 bg-[#ff453a]/10 px-4 py-6 text-[13px] text-[#ff453a]"
 		>
-			<ShieldAlert class="h-5 w-5 shrink-0" />
+			<ShieldAlert class="h-4 w-4 shrink-0" aria-hidden="true" />
 			<span>{error}</span>
 		</div>
 	{:else if backtestData}
-		<!-- KPI Summary Cards Grid -->
-		<div class="grid grid-cols-2 gap-2.5 font-mono text-xs sm:grid-cols-3 sm:gap-3 lg:grid-cols-6">
-			<!-- 1. Win Rate -->
-			<div
-				class="flex flex-col justify-between rounded-xl border border-zinc-800 bg-zinc-900/50 p-3"
-			>
-				<div class="flex items-center justify-between text-zinc-400">
-					<span class="text-[10px] font-semibold uppercase">Win Rate</span>
-					<Percent class="h-3.5 w-3.5 text-zinc-500" />
-				</div>
+		<!-- Primary KPI Grid -->
+		<div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+			<div class="rounded-[20px] border border-white/[0.06] bg-[#1c1c1e] p-4">
+				<div class="text-[12px] text-[#8e8e93]">Win rate</div>
 				<div
-					class="text-xl font-bold sm:text-2xl {backtestData.summary.winRate >= 50
-						? 'text-emerald-400'
-						: 'text-zinc-200'} mt-1"
+					class="mt-1 text-[22px] font-semibold tabular-nums {backtestData.summary.winRate >= 50
+						? 'text-[#30d158]'
+						: 'text-white'}"
 				>
 					{backtestData.summary.winRate}%
 				</div>
-				<div class="mt-1 text-[10px] text-zinc-500">
-					{backtestData.summary.wins}W / {backtestData.summary.losses}L
+				<div class="mt-0.5 text-[11px] text-[#8e8e93] tabular-nums">
+					{backtestData.summary.wins}W · {backtestData.summary.losses}L · {backtestData.summary
+						.timeouts}T
 				</div>
 			</div>
 
-			<!-- 2. Profit Factor -->
-			<div
-				class="flex flex-col justify-between rounded-xl border border-zinc-800 bg-zinc-900/50 p-3"
-			>
-				<div class="flex items-center justify-between text-zinc-400">
-					<span class="text-[10px] font-semibold uppercase">Profit Factor</span>
-					<Award class="h-3.5 w-3.5 text-zinc-500" />
-				</div>
+			<div class="rounded-[20px] border border-white/[0.06] bg-[#1c1c1e] p-4">
+				<div class="text-[12px] text-[#8e8e93]">Profit factor</div>
 				<div
-					class="text-xl font-bold sm:text-2xl {backtestData.summary.profitFactor >= 1.5
-						? 'text-emerald-400'
+					class="mt-1 text-[22px] font-semibold tabular-nums {backtestData.summary.profitFactor >=
+					1.5
+						? 'text-[#30d158]'
 						: backtestData.summary.profitFactor >= 1.0
-							? 'text-amber-400'
-							: 'text-rose-400'} mt-1"
+							? 'text-[#ffd60a]'
+							: 'text-[#ff453a]'}"
 				>
 					{backtestData.summary.profitFactor}
 				</div>
-				<div class="mt-1 text-[10px] text-zinc-500">Gross Win / Loss</div>
+				<div class="mt-0.5 text-[11px] text-[#8e8e93]">Gross win / loss</div>
 			</div>
 
-			<!-- 3. Total Return (R) -->
-			<div
-				class="flex flex-col justify-between rounded-xl border border-zinc-800 bg-zinc-900/50 p-3"
-			>
-				<div class="flex items-center justify-between text-zinc-400">
-					<span class="text-[10px] font-semibold uppercase">Total Return</span>
-					<TrendingUp class="h-3.5 w-3.5 text-zinc-500" />
-				</div>
+			<div class="rounded-[20px] border border-white/[0.06] bg-[#1c1c1e] p-4">
+				<div class="text-[12px] text-[#8e8e93]">Total return</div>
 				<div
-					class="text-xl font-bold sm:text-2xl {backtestData.summary.totalR >= 0
-						? 'text-emerald-400'
-						: 'text-rose-400'} mt-1"
+					class="mt-1 text-[22px] font-semibold tabular-nums {backtestData.summary.totalR >= 0
+						? 'text-[#30d158]'
+						: 'text-[#ff453a]'}"
 				>
 					{backtestData.summary.totalR >= 0 ? '+' : ''}{backtestData.summary.totalR}R
 				</div>
-				<div class="mt-1 text-[10px] text-zinc-500">Cumulative Edge</div>
+				<div class="mt-0.5 text-[11px] text-[#8e8e93] tabular-nums">
+					{backtestData.summary.totalTrades} trade
+				</div>
 			</div>
 
-			<!-- 4. Max Drawdown -->
-			<div
-				class="flex flex-col justify-between rounded-xl border border-zinc-800 bg-zinc-900/50 p-3"
-			>
-				<div class="flex items-center justify-between text-zinc-400">
-					<span class="text-[10px] font-semibold uppercase">Max Drawdown</span>
-					<TrendingDown class="h-3.5 w-3.5 text-zinc-500" />
-				</div>
-				<div class="mt-1 text-xl font-bold text-rose-400 sm:text-2xl">
+			<div class="rounded-[20px] border border-white/[0.06] bg-[#1c1c1e] p-4">
+				<div class="text-[12px] text-[#8e8e93]">Max drawdown</div>
+				<div class="mt-1 text-[22px] font-semibold text-[#ff453a] tabular-nums">
 					-{backtestData.summary.maxDrawdownR}R
 				</div>
-				<div class="mt-1 text-[10px] text-zinc-500">Peak-to-Trough</div>
+				<div class="mt-0.5 text-[11px] text-[#8e8e93] tabular-nums">
+					Loss beruntun {backtestData.summary.maxConsecutiveLosses}x
+				</div>
 			</div>
 
-			<!-- 5. Expectancy per Trade -->
-			<div
-				class="flex flex-col justify-between rounded-xl border border-zinc-800 bg-zinc-900/50 p-3"
-			>
-				<div class="flex items-center justify-between text-zinc-400">
-					<span class="text-[10px] font-semibold uppercase">Expectancy (EV)</span>
-					<Flame class="h-3.5 w-3.5 text-zinc-500" />
-				</div>
+			<div class="rounded-[20px] border border-white/[0.06] bg-[#1c1c1e] p-4">
+				<div class="text-[12px] text-[#8e8e93]">Expectancy (EV)</div>
 				<div
-					class="text-xl font-bold sm:text-2xl {backtestData.summary.expectancyR >= 0
-						? 'text-emerald-400'
-						: 'text-rose-400'} mt-1"
+					class="mt-1 text-[22px] font-semibold tabular-nums {backtestData.summary.expectancyR >= 0
+						? 'text-[#30d158]'
+						: 'text-[#ff453a]'}"
 				>
 					{backtestData.summary.expectancyR >= 0 ? '+' : ''}{backtestData.summary.expectancyR}R
 				</div>
-				<div class="mt-1 text-[10px] text-zinc-500">Avg R per trade</div>
+				<div class="mt-0.5 text-[11px] text-[#8e8e93] tabular-nums">
+					Avg +{backtestData.summary.avgWinR} / {backtestData.summary.avgLossR}R
+				</div>
 			</div>
 
-			<!-- 6. Total Trades & Duration -->
-			<div
-				class="flex flex-col justify-between rounded-xl border border-zinc-800 bg-zinc-900/50 p-3"
-			>
-				<div class="flex items-center justify-between text-zinc-400">
-					<span class="text-[10px] font-semibold uppercase">Sample Size</span>
-					<BarChart2 class="h-3.5 w-3.5 text-zinc-500" />
+			<div class="rounded-[20px] border border-white/[0.06] bg-[#1c1c1e] p-4">
+				<div class="text-[12px] text-[#8e8e93]">Buy & hold</div>
+				<div
+					class="mt-1 text-[22px] font-semibold tabular-nums {backtestData.summary
+						.buyHoldReturnPercent >= 0
+						? 'text-[#5ee580]'
+						: 'text-[#ff453a]'}"
+				>
+					{backtestData.summary.buyHoldReturnPercent >= 0 ? '+' : ''}{backtestData.summary
+						.buyHoldReturnPercent}%
 				</div>
-				<div class="mt-1 text-xl font-bold text-zinc-100 sm:text-2xl">
-					{backtestData.summary.totalTrades} Trades
-				</div>
-				<div class="mt-1 text-[10px] text-zinc-500">
-					Avg {backtestData.summary.avgHoldingBars} candles
+				<div class="mt-0.5 text-[11px] text-[#8e8e93] tabular-nums">
+					Avg hold {backtestData.summary.avgHoldingBars} bar
 				</div>
 			</div>
 		</div>
 
-		<!-- Equity Curve Chart -->
-		<div class="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
-			<div class="mb-3 flex items-center justify-between">
-				<div class="flex items-center gap-2">
-					<BarChart2 class="h-4 w-4 text-zinc-400" />
-					<h3 class="font-mono text-xs font-bold tracking-wider text-zinc-200 uppercase">
-						Cumulative Equity Curve (R-Multiple Growth)
-					</h3>
+		<!-- Equity & Drawdown Curves -->
+		<section class="rounded-[20px] border border-white/[0.06] bg-[#1c1c1e] p-5">
+			<div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+				<div>
+					<h2 class="text-[15px] font-semibold text-white">Kurva ekuitas dan drawdown</h2>
+					<p class="mt-0.5 text-[12px] text-[#8e8e93] tabular-nums">
+						{formatDate(backtestData.period.start)} s/d {formatDate(backtestData.period.end)} · Warm-up
+						{backtestData.warmupBars} bar · Fee {backtestData.feeRatePercent}%
+					</p>
 				</div>
-				<div class="font-mono text-[10px] text-zinc-500">
-					{formatDate(backtestData.period.start)} - {formatDate(backtestData.period.end)}
-				</div>
-			</div>
 
-			<!-- Responsive SVG Curve -->
-			<div
-				class="relative flex h-[180px] w-full items-center justify-center overflow-hidden rounded-lg border border-zinc-800/80 bg-zinc-950/60"
-			>
-				{#if chartPoints}
-					<svg class="h-full w-full" viewBox="0 0 800 180" preserveAspectRatio="none">
-						<!-- Zero Baseline -->
-						<line
-							x1="20"
-							y1={zeroLineY}
-							x2="780"
-							y2={zeroLineY}
-							stroke="#3f3f46"
-							stroke-dasharray="4"
-							stroke-width="1"
-						/>
-
-						<!-- Equity Curve Line -->
-						<polyline
-							fill="none"
-							stroke={backtestData.summary.totalR >= 0 ? '#30d158' : '#ff453a'}
-							stroke-width="2.5"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							points={chartPoints}
-						/>
-					</svg>
-
-					<!-- Zero Label -->
-					<div class="absolute top-2 right-3 font-mono text-[10px] text-zinc-500">
-						Baseline: 0.0R
-					</div>
-				{:else}
-					<div class="font-mono text-xs text-zinc-500">
-						No trades executed with current parameters.
+				{#if hoveredPoint}
+					<div
+						class="flex flex-wrap items-center gap-3 rounded-full bg-[#141416] px-3 py-1 text-[12px] tabular-nums"
+					>
+						<span class="text-[#8e8e93]">
+							{hoveredPoint.tradeNum === 0 ? 'Awal' : `Trade #${hoveredPoint.tradeNum}`}
+						</span>
+						<span class="text-[#d1d1d6]">{formatDate(hoveredPoint.timestamp)}</span>
+						{#if hoveredPoint.status}
+							<span
+								class="rounded-full px-2 py-0.5 text-[11px] font-medium {statusBadgeClass(
+									hoveredPoint.status
+								)}"
+							>
+								{hoveredPoint.status}
+							</span>
+						{/if}
+						<span
+							class="font-semibold {hoveredPoint.equityR >= 0
+								? 'text-[#30d158]'
+								: 'text-[#ff453a]'}"
+						>
+							{hoveredPoint.equityR >= 0 ? '+' : ''}{hoveredPoint.equityR}R
+						</span>
+						<span class="text-[#ff453a]">DD {hoveredPoint.drawdownR}R</span>
 					</div>
 				{/if}
 			</div>
-		</div>
 
-		<!-- Historical Trade Log Journal Table -->
-		<div class="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/40">
-			<div
-				class="flex items-center justify-between border-b border-zinc-800 bg-zinc-950/60 px-4 py-3"
-			>
-				<div class="flex items-center gap-2">
-					<Clock class="h-4 w-4 text-zinc-400" />
-					<h3 class="font-mono text-xs font-bold tracking-wider text-zinc-200 uppercase">
-						Simulated Trade Log ({backtestData.trades.length} Executed)
-					</h3>
+			{#if equityChart}
+				<div class="flex flex-col gap-2 rounded-2xl bg-[#141416] p-3">
+					<!-- Equity Curve SVG -->
+					<svg
+						class="h-[200px] w-full"
+						viewBox="0 0 {EQ_W} {EQ_H}"
+						role="img"
+						aria-label="Kurva ekuitas R-multiple"
+						onmouseleave={() => (hoveredIndex = null)}
+					>
+						<line
+							x1={EQ_PAD_X}
+							y1={equityChart.zeroY}
+							x2={EQ_W - 16}
+							y2={equityChart.zeroY}
+							stroke="rgba(255,255,255,0.16)"
+							stroke-dasharray="4 4"
+							stroke-width="1"
+						/>
+
+						<!-- Y-axis labels -->
+						<text x="6" y={EQ_PAD_Y + 4} fill="#8e8e93" font-size="11" class="tabular-nums">
+							{equityChart.maxVal.toFixed(1)}R
+						</text>
+						<text
+							x="6"
+							y={equityChart.zeroY + 4}
+							fill="#8e8e93"
+							font-size="11"
+							class="tabular-nums"
+						>
+							0R
+						</text>
+						<text x="6" y={EQ_H - EQ_PAD_Y + 4} fill="#8e8e93" font-size="11" class="tabular-nums">
+							{equityChart.minVal.toFixed(1)}R
+						</text>
+
+						<polyline
+							fill="none"
+							stroke={backtestData.summary.totalR >= 0 ? '#30d158' : '#ff453a'}
+							stroke-width="2.2"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							points={equityChart.polyline}
+						/>
+
+						{#if hoveredPoint}
+							<line
+								x1={hoveredPoint.x}
+								y1={EQ_PAD_Y}
+								x2={hoveredPoint.x}
+								y2={EQ_H - EQ_PAD_Y}
+								stroke="rgba(255,255,255,0.22)"
+								stroke-dasharray="3 3"
+								stroke-width="1"
+							/>
+						{/if}
+
+						{#each equityChart.coords as pt, idx (pt.tradeNum)}
+							{#if pt.tradeNum > 0}
+								<circle
+									cx={pt.x}
+									cy={pt.y}
+									r={hoveredIndex === idx ? 5 : 3}
+									fill={statusDotColor(pt.status)}
+									class="cursor-pointer transition-all"
+									role="presentation"
+									onmouseenter={() => (hoveredIndex = idx)}
+								/>
+							{/if}
+							<!-- Wider hit area -->
+							<circle
+								cx={pt.x}
+								cy={pt.y}
+								r="10"
+								fill="transparent"
+								class="cursor-pointer"
+								role="presentation"
+								onmouseenter={() => (hoveredIndex = idx)}
+							/>
+						{/each}
+					</svg>
+
+					<!-- Drawdown Curve SVG -->
+					<div class="border-t border-white/[0.06] pt-2">
+						<div class="mb-1 flex items-center justify-between px-1 text-[11px] text-[#8e8e93]">
+							<span>Drawdown dari puncak</span>
+							<span class="text-[#ff453a] tabular-nums"
+								>Terendah {equityChart.minDd.toFixed(2)}R</span
+							>
+						</div>
+						<svg
+							class="h-[74px] w-full"
+							viewBox="0 0 {EQ_W} {DD_H}"
+							role="img"
+							aria-label="Kurva drawdown"
+						>
+							<line
+								x1={EQ_PAD_X}
+								y1={DD_PAD_Y}
+								x2={EQ_W - 16}
+								y2={DD_PAD_Y}
+								stroke="rgba(255,255,255,0.1)"
+								stroke-width="1"
+							/>
+							<polygon fill="rgba(255, 69, 58, 0.16)" points={equityChart.ddArea} />
+							<polyline
+								fill="none"
+								stroke="#ff453a"
+								stroke-width="1.5"
+								points={equityChart.ddPolyline}
+							/>
+						</svg>
+					</div>
 				</div>
-				<span class="font-mono text-[10px] text-zinc-500">Chronological Audit</span>
+			{:else}
+				<div class="rounded-2xl bg-[#141416] py-12 text-center text-[13px] text-[#8e8e93]">
+					Belum ada trade yang memenuhi parameter saat ini.
+				</div>
+			{/if}
+		</section>
+
+		<!-- Breakdown Cards -->
+		<section class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+			<div class="rounded-[20px] border border-white/[0.06] bg-[#1c1c1e] p-5">
+				<h2 class="text-[15px] font-semibold text-white">Per arah</h2>
+				<div class="mt-3 divide-y divide-white/[0.06] rounded-2xl bg-[#141416] px-4">
+					{#each backtestData.byDirection as row (row.label)}
+						<div class="flex items-center justify-between py-3 text-[13px]">
+							<div class="flex items-center gap-2.5">
+								<span
+									class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold {row.label === 'LONG'
+										? 'bg-[#30d158]/15 text-[#30d158]'
+										: 'bg-[#ff453a]/15 text-[#ff453a]'}"
+								>
+									{row.label === 'LONG' ? 'Long' : 'Short'}
+								</span>
+								<span class="text-[#98989d] tabular-nums">{row.trades} trade</span>
+							</div>
+							<div class="flex items-center gap-4 tabular-nums">
+								<span class="text-[#d1d1d6]">WR {row.winRate}%</span>
+								<span
+									class="min-w-[54px] text-right font-semibold {row.totalR >= 0
+										? 'text-[#30d158]'
+										: 'text-[#ff453a]'}"
+								>
+									{row.totalR >= 0 ? '+' : ''}{row.totalR}R
+								</span>
+							</div>
+						</div>
+					{/each}
+				</div>
+			</div>
+
+			<div class="rounded-[20px] border border-white/[0.06] bg-[#1c1c1e] p-5">
+				<h2 class="text-[15px] font-semibold text-white">Per strategi</h2>
+				{#if backtestData.byStrategy.length === 0}
+					<p class="mt-3 rounded-2xl bg-[#141416] px-4 py-6 text-center text-[13px] text-[#8e8e93]">
+						Belum ada strategi yang tereksekusi.
+					</p>
+				{:else}
+					<div class="mt-3 divide-y divide-white/[0.06] rounded-2xl bg-[#141416] px-4">
+						{#each backtestData.byStrategy as row (row.label)}
+							<div class="flex items-center justify-between gap-2 py-3 text-[13px]">
+								<div class="min-w-0">
+									<div class="truncate font-medium text-white">{row.label}</div>
+									<div class="text-[11px] text-[#8e8e93] tabular-nums">
+										{row.trades} trade · WR {row.winRate}%
+									</div>
+								</div>
+								<span
+									class="shrink-0 font-semibold tabular-nums {row.totalR >= 0
+										? 'text-[#30d158]'
+										: 'text-[#ff453a]'}"
+								>
+									{row.totalR >= 0 ? '+' : ''}{row.totalR}R
+								</span>
+							</div>
+						{/each}
+					</div>
+				{/if}
+			</div>
+		</section>
+
+		<!-- Trade Log -->
+		<section class="overflow-hidden rounded-[20px] border border-white/[0.06] bg-[#1c1c1e]">
+			<div class="flex flex-wrap items-center justify-between gap-2 px-5 py-4">
+				<div>
+					<h2 class="text-[15px] font-semibold text-white">
+						Log trade simulasi ({backtestData.trades.length})
+					</h2>
+					<p class="text-[12px] text-[#8e8e93]">Klik baris untuk membuka pair di chart.</p>
+				</div>
+
+				<button
+					type="button"
+					onclick={exportCsv}
+					disabled={backtestData.trades.length === 0}
+					class="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#2c2c2e] px-3.5 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#3a3a3c] disabled:opacity-40"
+				>
+					<Download class="h-3.5 w-3.5" aria-hidden="true" />
+					<span>Ekspor CSV</span>
+				</button>
 			</div>
 
 			<div class="overflow-x-auto">
-				<table class="w-full text-left font-mono text-xs text-zinc-200">
-					<thead
-						class="border-b border-zinc-800 bg-zinc-950/80 text-[10px] text-zinc-400 uppercase"
-					>
+				<table class="w-full text-left text-[12px] text-[#f5f5f7]">
+					<thead class="border-y border-white/[0.06] bg-[#141416] text-[11px] text-[#8e8e93]">
 						<tr>
-							<th class="px-3 py-2.5 text-center">#</th>
-							<th class="px-3 py-2.5">Entry Date</th>
-							<th class="px-3 py-2.5">Type</th>
-							<th class="px-3 py-2.5">Entry</th>
-							<th class="px-3 py-2.5">Stop Loss</th>
-							<th class="px-3 py-2.5">Take Profit</th>
-							<th class="px-3 py-2.5">Exit</th>
-							<th class="px-3 py-2.5 text-center">R-Return</th>
-							<th class="px-3 py-2.5 text-center">PnL %</th>
-							<th class="px-3 py-2.5 text-center">Held</th>
-							<th class="px-3 py-2.5 text-right">Outcome</th>
+							<th class="px-3 py-2.5 text-center font-medium">#</th>
+							<th class="px-3 py-2.5 font-medium">Waktu masuk</th>
+							<th class="px-3 py-2.5 font-medium">Arah</th>
+							<th class="px-3 py-2.5 font-medium">Entry</th>
+							<th class="px-3 py-2.5 font-medium">SL</th>
+							<th class="px-3 py-2.5 font-medium">TP</th>
+							<th class="px-3 py-2.5 font-medium">Exit</th>
+							<th class="px-3 py-2.5 text-center font-medium">Skor</th>
+							<th class="px-3 py-2.5 text-center font-medium">R</th>
+							<th class="px-3 py-2.5 text-center font-medium">PnL</th>
+							<th class="px-3 py-2.5 text-center font-medium">Hold</th>
+							<th class="px-3 py-2.5 text-right font-medium">Status</th>
 						</tr>
 					</thead>
-					<tbody class="divide-y divide-zinc-800/60 text-[11px]">
+					<tbody class="divide-y divide-white/[0.05] tabular-nums">
 						{#if backtestData.trades.length === 0}
 							<tr>
-								<td colspan="11" class="py-12 text-center text-zinc-500">
-									No setup met the minimum confluence score of {minScore} on {candleCount} candles.
+								<td colspan="12" class="py-12 text-center text-[13px] text-[#8e8e93]">
+									Tidak ada setup dengan skor ≥ {minScore} dan R:R ≥ {minRr} pada {candleCount} candle.
 								</td>
 							</tr>
 						{:else}
 							{#each backtestData.trades as trade (trade.id)}
-								<tr class="transition-colors hover:bg-zinc-800/40">
-									<td class="px-3 py-2.5 text-center text-zinc-500">{trade.tradeNum}</td>
-									<td class="px-3 py-2.5 text-zinc-300">{formatDate(trade.entryTime)}</td>
+								<tr
+									onclick={() =>
+										openInChart(
+											backtestData!.symbol,
+											backtestData!.timeframe,
+											backtestData!.exchange
+										)}
+									class="group cursor-pointer transition-colors hover:bg-white/[0.03]"
+								>
+									<td class="px-3 py-2.5 text-center text-[#8e8e93]">{trade.tradeNum}</td>
+									<td class="px-3 py-2.5 whitespace-nowrap text-[#d1d1d6]">
+										{formatDate(trade.entryTime)}
+									</td>
 									<td class="px-3 py-2.5">
 										<span
-											class="rounded px-1.5 py-0.5 text-[9px] font-bold {trade.direction === 'LONG'
-												? 'border border-emerald-800/60 bg-emerald-950 text-emerald-400'
-												: 'border border-rose-800/60 bg-rose-950 text-rose-400'}"
+											class="rounded-full px-2 py-0.5 text-[11px] font-semibold {trade.direction ===
+											'LONG'
+												? 'bg-[#30d158]/15 text-[#30d158]'
+												: 'bg-[#ff453a]/15 text-[#ff453a]'}"
 										>
-											{trade.direction}
+											{trade.direction === 'LONG' ? 'Long' : 'Short'}
 										</span>
 									</td>
-									<td class="px-3 py-2.5 font-semibold text-zinc-200"
+									<td class="px-3 py-2.5 font-medium text-white"
 										>${formatPrice(trade.entryPrice)}</td
 									>
-									<td class="px-3 py-2.5 text-rose-400">${formatPrice(trade.stopLoss)}</td>
-									<td class="px-3 py-2.5 text-emerald-400">${formatPrice(trade.takeProfit)}</td>
-									<td class="px-3 py-2.5 text-zinc-300">${formatPrice(trade.exitPrice)}</td>
+									<td class="px-3 py-2.5 text-[#ff453a]">${formatPrice(trade.stopLoss)}</td>
+									<td class="px-3 py-2.5 text-[#30d158]">${formatPrice(trade.takeProfit)}</td>
+									<td class="px-3 py-2.5 text-[#d1d1d6]">${formatPrice(trade.exitPrice)}</td>
+									<td class="px-3 py-2.5 text-center text-[#98989d]">{trade.score}</td>
 									<td
-										class="px-3 py-2.5 text-center font-bold {trade.rMultiple > 0
-											? 'text-emerald-400'
-											: 'text-rose-400'}"
+										class="px-3 py-2.5 text-center font-semibold {trade.rMultiple >= 0
+											? 'text-[#30d158]'
+											: 'text-[#ff453a]'}"
 									>
-										{trade.rMultiple > 0 ? '+' : ''}{trade.rMultiple}R
+										{trade.rMultiple >= 0 ? '+' : ''}{trade.rMultiple}R
 									</td>
 									<td
 										class="px-3 py-2.5 text-center {trade.pnlPercent >= 0
-											? 'text-emerald-400'
-											: 'text-rose-400'}"
+											? 'text-[#30d158]'
+											: 'text-[#ff453a]'}"
 									>
 										{trade.pnlPercent >= 0 ? '+' : ''}{trade.pnlPercent}%
 									</td>
-									<td class="px-3 py-2.5 text-center text-zinc-400">{trade.holdingBars} bars</td>
+									<td class="px-3 py-2.5 text-center text-[#8e8e93]">{trade.holdingBars} bar</td>
 									<td class="px-3 py-2.5 text-right">
-										{#if trade.status === 'WIN'}
-											<span class="inline-flex items-center gap-1 font-semibold text-emerald-400">
-												<CheckCircle2 class="h-3 w-3" />
-												WIN
+										<span class="inline-flex items-center gap-1">
+											<span
+												class="rounded-full px-2 py-0.5 text-[10px] font-semibold {statusBadgeClass(
+													trade.status
+												)}"
+											>
+												{trade.status}
 											</span>
-										{:else if trade.status === 'LOSS'}
-											<span class="inline-flex items-center gap-1 font-semibold text-rose-400">
-												<XCircle class="h-3 w-3" />
-												LOSS
-											</span>
-										{:else}
-											<span class="inline-flex items-center gap-1 font-semibold text-amber-400">
-												<Clock class="h-3 w-3" />
-												TIMEOUT
-											</span>
-										{/if}
+											<ChevronRight
+												class="h-3.5 w-3.5 text-[#636366] group-hover:text-white"
+												aria-hidden="true"
+											/>
+										</span>
 									</td>
 								</tr>
 							{/each}
@@ -592,6 +893,6 @@
 					</tbody>
 				</table>
 			</div>
-		</div>
+		</section>
 	{/if}
 </div>

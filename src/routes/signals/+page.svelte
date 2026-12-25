@@ -8,8 +8,58 @@
 	import MultiTimeframeConsensus from '$lib/components/signal/MultiTimeframeConsensus.svelte';
 	import InstitutionalAlphaCard from '$lib/components/signal/InstitutionalAlphaCard.svelte';
 	import SignalReasons from '$lib/components/signal/SignalReasons.svelte';
-	import { CandlestickChart } from 'lucide-svelte';
+	import { CandlestickChart, ChevronDown } from 'lucide-svelte';
 	import { formatPrice } from '$lib/utils';
+
+	type SavedSignal = {
+		id: string;
+		symbol: string;
+		timeframe: string;
+		direction: string;
+		score: number;
+		probability: number;
+		expectedValue: number;
+		entry: number;
+		stopLoss: number;
+		takeProfit: number;
+		riskReward: number;
+		strategy: string;
+		createdAt: number;
+	};
+
+	let savedSignals = $state<SavedSignal[]>([]);
+	let historyLoading = $state(false);
+
+	$effect(() => {
+		const sym = marketStore.symbol;
+		const controller = new AbortController();
+		historyLoading = true;
+		fetch(`/api/signals/history?symbol=${encodeURIComponent(sym)}&limit=15`, {
+			signal: controller.signal
+		})
+			.then((res) => res.json())
+			.then((json) => {
+				if (controller.signal.aborted) return;
+				savedSignals = json.success && Array.isArray(json.signals) ? json.signals : [];
+			})
+			.catch(() => {
+				if (!controller.signal.aborted) savedSignals = [];
+			})
+			.finally(() => {
+				if (!controller.signal.aborted) historyLoading = false;
+			});
+
+		return () => controller.abort();
+	});
+
+	function formatHistoryTime(ts: number): string {
+		return new Date(ts).toLocaleDateString('id-ID', {
+			day: '2-digit',
+			month: 'short',
+			hour: '2-digit',
+			minute: '2-digit'
+		});
+	}
 
 	let isGold = $derived(isGoldSymbol(marketStore.symbol));
 
@@ -94,9 +144,9 @@
 
 		<a
 			href={resolve(isGold ? '/gold' : '/chart')}
-			class="inline-flex items-center gap-2 rounded-full bg-[#1c1c1e] px-4 py-2 text-[13px] font-medium text-[#f5f5f7] transition-colors hover:bg-[#2c2c2e] focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none"
+			class="btn-kumo-secondary inline-flex items-center gap-2 px-4 py-2 text-[13px] font-medium focus-visible:ring-2 focus-visible:ring-[#30d158] focus-visible:outline-none"
 		>
-			<CandlestickChart class="h-4 w-4 text-[#0a84ff]" aria-hidden="true" />
+			<CandlestickChart class="h-4 w-4 text-[#30d158]" aria-hidden="true" />
 			<span>{isGold ? 'Buka Gold Chart' : 'Buka Crypto Chart'}</span>
 		</a>
 	</div>
@@ -168,7 +218,7 @@
 					</div>
 					<div class="flex items-center justify-between py-2.5">
 						<span class="text-[#98989d]">Daily (PDL - PDH)</span>
-						<span class="font-medium text-[#64d2ff] tabular-nums">
+						<span class="font-medium text-[#5ee580] tabular-nums">
 							{marketStore.levels.pdl ? `$${formatPrice(marketStore.levels.pdl)}` : '-'} s/d
 							{marketStore.levels.pdh ? `$${formatPrice(marketStore.levels.pdh)}` : '-'}
 						</span>
@@ -285,4 +335,76 @@
 			</div>
 		</div>
 	</section>
+
+	<!-- 6. Collapsible Saved Signal History -->
+	<details class="group rounded-[20px] border border-white/[0.06] bg-[#1c1c1e]">
+		<summary
+			class="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-4 text-[15px] font-semibold text-white [&::-webkit-details-marker]:hidden"
+		>
+			<div class="flex items-center gap-2">
+				<span>Riwayat sinyal tersimpan</span>
+				<span
+					class="rounded-full bg-[#141416] px-2 py-0.5 text-[11px] font-medium text-[#8e8e93] tabular-nums"
+				>
+					{savedSignals.length}
+				</span>
+			</div>
+			<ChevronDown
+				class="h-4 w-4 text-[#8e8e93] transition-transform group-open:rotate-180"
+				aria-hidden="true"
+			/>
+		</summary>
+
+		<div class="border-t border-white/[0.06] px-5 py-4">
+			{#if historyLoading}
+				<p class="py-4 text-center text-[13px] text-[#8e8e93]">Memuat riwayat sinyal...</p>
+			{:else if savedSignals.length === 0}
+				<p class="py-4 text-center text-[13px] text-[#8e8e93]">
+					Belum ada sinyal Long atau Short yang tercatat untuk {marketStore.symbol}.
+				</p>
+			{:else}
+				<div class="overflow-x-auto">
+					<table class="w-full text-left text-[12px] text-[#f5f5f7]">
+						<thead class="text-[11px] text-[#8e8e93]">
+							<tr class="border-b border-white/[0.06]">
+								<th class="pr-3 pb-2 font-medium">Waktu</th>
+								<th class="px-3 pb-2 font-medium">TF</th>
+								<th class="px-3 pb-2 font-medium">Arah</th>
+								<th class="px-3 pb-2 font-medium">Skor</th>
+								<th class="px-3 pb-2 font-medium">Entry</th>
+								<th class="px-3 pb-2 font-medium">SL</th>
+								<th class="px-3 pb-2 font-medium">TP</th>
+								<th class="pb-2 pl-3 font-medium">Strategi</th>
+							</tr>
+						</thead>
+						<tbody class="divide-y divide-white/[0.05] tabular-nums">
+							{#each savedSignals as row (row.id)}
+								<tr>
+									<td class="py-2.5 pr-3 whitespace-nowrap text-[#d1d1d6]">
+										{formatHistoryTime(row.createdAt)}
+									</td>
+									<td class="px-3 py-2.5 text-[#98989d]">{row.timeframe.toUpperCase()}</td>
+									<td class="px-3 py-2.5">
+										<span
+											class="rounded-full px-2 py-0.5 text-[11px] font-semibold {row.direction ===
+											'LONG'
+												? 'bg-[#30d158]/15 text-[#30d158]'
+												: 'bg-[#ff453a]/15 text-[#ff453a]'}"
+										>
+											{row.direction === 'LONG' ? 'Long' : 'Short'}
+										</span>
+									</td>
+									<td class="px-3 py-2.5 font-medium text-white">{row.score}</td>
+									<td class="px-3 py-2.5 text-[#d1d1d6]">${formatPrice(row.entry)}</td>
+									<td class="px-3 py-2.5 text-[#ff453a]">${formatPrice(row.stopLoss)}</td>
+									<td class="px-3 py-2.5 text-[#30d158]">${formatPrice(row.takeProfit)}</td>
+									<td class="max-w-[200px] truncate py-2.5 pl-3 text-[#8e8e93]">{row.strategy}</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
+			{/if}
+		</div>
+	</details>
 </div>

@@ -19,8 +19,8 @@
 	} = $props();
 
 	const navLinkClass = (active: boolean) =>
-		`flex items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0a84ff] ${
-			active ? 'bg-[#0a84ff] text-white' : 'text-[#d1d1d6] hover:bg-white/[0.06] hover:text-white'
+		`flex items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#30d158] ${
+			active ? 'btn-kumo text-white' : 'text-[#d1d1d6] hover:bg-white/[0.06] hover:text-white'
 		}`;
 </script>
 

@@ -7,7 +7,7 @@
 </script>
 
 <img
-	src="/sandx-terminal-logo.png"
+	src="/sandx-terminal-logo.png?v=3"
 	alt="SANDX Terminal"
-	class="{className} w-auto shrink-0 object-contain select-none"
+	class="{className} w-auto shrink-0 rounded-md bg-black object-contain select-none"
 />

@@ -64,7 +64,7 @@
 	>
 		<a
 			href={resolve('/')}
-			class="flex shrink-0 items-center rounded-lg transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none"
+			class="flex shrink-0 items-center rounded-lg transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[#30d158] focus-visible:outline-none"
 			aria-label="SANDX Terminal Dashboard"
 		>
 			<SandxLogo className="h-[22px] sm:h-7" />
@@ -78,7 +78,7 @@
 			<button
 				type="button"
 				onclick={() => (isSearchOpen = true)}
-				class="flex shrink-0 items-center gap-1.5 rounded-lg bg-[#2c2c2e] px-2 py-1 text-[12px] transition-colors hover:bg-[#3a3a3c] focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none sm:gap-2 sm:px-2.5 sm:py-1.5 sm:text-[13px]"
+				class="btn-kumo-secondary flex shrink-0 items-center gap-1.5 px-2 py-1 text-[12px] focus-visible:ring-2 focus-visible:ring-[#30d158] focus-visible:outline-none sm:gap-2 sm:px-2.5 sm:py-1.5 sm:text-[13px]"
 				title="Cari & ganti coin (Cmd+K)"
 			>
 				<Search class="hidden h-3.5 w-3.5 text-[#98989d] sm:block" aria-hidden="true" />
@@ -162,7 +162,7 @@
 				type="button"
 				onclick={() => marketStore.fetchMarketData()}
 				disabled={marketStore.loading}
-				class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#2c2c2e] text-[#d1d1d6] transition-colors hover:bg-[#3a3a3c] hover:text-white focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none disabled:opacity-50 sm:h-8 sm:w-8"
+				class="btn-kumo-secondary flex h-7 w-7 items-center justify-center focus-visible:ring-2 focus-visible:ring-[#30d158] focus-visible:outline-none disabled:opacity-50 sm:h-8 sm:w-8"
 				aria-label="Muat ulang data pasar"
 				title="Muat ulang data"
 			>

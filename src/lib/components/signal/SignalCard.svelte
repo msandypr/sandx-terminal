@@ -186,7 +186,7 @@
 		<div class="divide-y divide-white/[0.06] rounded-2xl bg-[#141416] px-4">
 			<div class="flex items-center justify-between py-3 text-[14px]">
 				<span class="text-[#98989d]">Harga masuk (Entry)</span>
-				<span class="font-semibold text-[#64d2ff] tabular-nums">
+				<span class="font-semibold text-[#5ee580] tabular-nums">
 					${formatPrice(signal.entry)}
 				</span>
 			</div>
@@ -212,7 +212,7 @@
 		<button
 			type="button"
 			onclick={() => (isCalculatorOpen = true)}
-			class="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#0a84ff] px-4 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#0071e3] focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none sm:flex-none"
+			class="btn-kumo flex flex-1 items-center justify-center gap-2 px-4 py-2.5 text-[13px] font-semibold sm:flex-none"
 		>
 			<Calculator class="h-4 w-4" aria-hidden="true" />
 			<span>Hitung ukuran posisi</span>
@@ -221,7 +221,7 @@
 		<button
 			type="button"
 			onclick={() => (isChecklistOpen = true)}
-			class="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#2c2c2e] px-4 py-2.5 text-[13px] font-medium text-[#f5f5f7] transition-colors hover:bg-[#3a3a3c] focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none sm:flex-none"
+			class="btn-kumo-secondary flex flex-1 items-center justify-center gap-2 px-4 py-2.5 text-[13px] font-medium focus-visible:ring-2 focus-visible:ring-[#30d158] focus-visible:outline-none sm:flex-none"
 		>
 			<CheckSquare class="h-4 w-4 text-[#30d158]" aria-hidden="true" />
 			<span>Checklist sebelum masuk</span>

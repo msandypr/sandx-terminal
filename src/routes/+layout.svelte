@@ -23,7 +23,7 @@
 </svelte:head>
 
 <div
-	class="flex h-dvh w-screen flex-col overflow-hidden bg-black text-[#f5f5f7] antialiased selection:bg-[#0a84ff]/35 selection:text-white"
+	class="flex h-dvh w-screen flex-col overflow-hidden bg-black text-[#f5f5f7] antialiased selection:bg-[#30d158]/30 selection:text-white"
 >
 	<Topbar />
 

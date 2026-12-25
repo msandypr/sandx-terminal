@@ -162,8 +162,8 @@
 				aria-selected={selected}
 				aria-controls={`panel-${tab.id}`}
 				onclick={() => (activeTab = tab.id)}
-				class="flex shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-[13px] font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none {selected
-					? 'bg-[#0a84ff] font-semibold text-white'
+				class="flex shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-[13px] font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#30d158] focus-visible:outline-none {selected
+					? 'btn-kumo font-semibold text-white'
 					: 'text-[#98989d] hover:bg-white/[0.06] hover:text-white'}"
 			>
 				{#if tab.id === 'chart'}
@@ -191,7 +191,7 @@
 					<div class="flex items-center gap-2 text-[12px]">
 						<a
 							href={resolve('/chart')}
-							class="rounded-lg bg-[#0a84ff]/15 px-2.5 py-1 font-medium text-[#64d2ff] hover:bg-[#0a84ff]/25"
+							class="btn-kumo-secondary px-2.5 py-1 text-[12px] font-medium text-[#5ee580]"
 						>
 							Buka Crypto Chart
 						</a>
@@ -378,7 +378,7 @@
 				class="flex flex-col gap-3 rounded-2xl border border-white/[0.08] bg-[#1c1c1e] p-4 sm:p-5"
 			>
 				<div class="flex items-center gap-2">
-					<MousePointer2 class="h-4 w-4 text-[#0a84ff]" aria-hidden="true" />
+					<MousePointer2 class="h-4 w-4 text-[#30d158]" aria-hidden="true" />
 					<h2 class="text-[16px] font-semibold text-white">Alat gambar dan shortcut</h2>
 				</div>
 
@@ -429,7 +429,7 @@
 					<h2 class="text-[16px] font-semibold text-white">Empat status sinyal</h2>
 					<a
 						href={resolve('/signals')}
-						class="rounded-lg bg-[#0a84ff]/15 px-2.5 py-1 text-[12px] font-medium text-[#64d2ff] hover:bg-[#0a84ff]/25"
+						class="btn-kumo-secondary px-2.5 py-1 text-[12px] font-medium text-[#5ee580]"
 					>
 						Buka halaman Signal
 					</a>
@@ -715,7 +715,7 @@
 					<h2 class="text-[16px] font-semibold text-white">Cara kerja Backtest Simulator</h2>
 					<a
 						href={resolve('/backtest')}
-						class="rounded-lg bg-[#0a84ff]/15 px-2.5 py-1 text-[12px] font-medium text-[#64d2ff] hover:bg-[#0a84ff]/25"
+						class="btn-kumo-secondary px-2.5 py-1 text-[12px] font-medium text-[#5ee580]"
 					>
 						Buka Backtest
 					</a>

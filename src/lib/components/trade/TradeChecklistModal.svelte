@@ -128,7 +128,7 @@
 				<button
 					type="button"
 					onclick={() => (isOpen = false)}
-					class="flex h-8 w-8 items-center justify-center rounded-full bg-[#2c2c2e] text-[#98989d] transition-colors hover:bg-[#3a3a3c] hover:text-white focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none"
+					class="flex h-8 w-8 items-center justify-center rounded-full bg-[#2c2c2e] text-[#98989d] transition-colors hover:bg-[#3a3a3c] hover:text-white focus-visible:ring-2 focus-visible:ring-[#30d158] focus-visible:outline-none"
 					aria-label="Tutup checklist"
 				>
 					<X class="h-4 w-4" aria-hidden="true" />
@@ -167,7 +167,7 @@
 					<div
 						class="h-full rounded-full transition-all duration-300 {isReady
 							? 'bg-[#30d158]'
-							: 'bg-[#0a84ff]'}"
+							: 'bg-[#30d158]'}"
 						style="width: {(passedCount / totalChecks) * 100}%"
 					></div>
 				</div>
@@ -205,7 +205,7 @@
 							<input
 								type="checkbox"
 								bind:checked={checkedNews}
-								class="mt-0.5 h-4 w-4 rounded border-white/20 bg-[#2c2c2e] text-[#0a84ff] focus:ring-[#0a84ff]"
+								class="mt-0.5 h-4 w-4 rounded border-white/20 bg-[#2c2c2e] text-[#30d158] focus:ring-[#30d158]"
 							/>
 							<div>
 								<div class="text-[13px] font-medium text-white">Cek jadwal berita besar</div>
@@ -219,7 +219,7 @@
 							<input
 								type="checkbox"
 								bind:checked={checkedOrderType}
-								class="mt-0.5 h-4 w-4 rounded border-white/20 bg-[#2c2c2e] text-[#0a84ff] focus:ring-[#0a84ff]"
+								class="mt-0.5 h-4 w-4 rounded border-white/20 bg-[#2c2c2e] text-[#30d158] focus:ring-[#30d158]"
 							/>
 							<div>
 								<div class="text-[13px] font-medium text-white">
@@ -235,7 +235,7 @@
 							<input
 								type="checkbox"
 								bind:checked={checkedRiskBudget}
-								class="mt-0.5 h-4 w-4 rounded border-white/20 bg-[#2c2c2e] text-[#0a84ff] focus:ring-[#0a84ff]"
+								class="mt-0.5 h-4 w-4 rounded border-white/20 bg-[#2c2c2e] text-[#30d158] focus:ring-[#30d158]"
 							/>
 							<div>
 								<div class="text-[13px] font-medium text-white">Ukuran posisi sudah dihitung</div>
@@ -254,7 +254,7 @@
 				<button
 					type="button"
 					onclick={() => (isOpen = false)}
-					class="rounded-full bg-[#0a84ff] px-4 py-1.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#0071e3]"
+					class="btn-kumo px-4 py-1.5 text-[13px] font-semibold"
 				>
 					Tutup
 				</button>
