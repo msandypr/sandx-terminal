@@ -80,7 +80,7 @@ type ResolvedDrawing = {
 const FIB_RETRACE_LEVELS = [
 	{ ratio: 0, color: '#98989d' },
 	{ ratio: 0.236, color: '#64d2ff' },
-	{ ratio: 0.382, color: '#0a84ff' },
+	{ ratio: 0.382, color: '#5ee580' },
 	{ ratio: 0.5, color: '#ffd60a' },
 	{ ratio: 0.618, color: '#30d158' },
 	{ ratio: 0.786, color: '#bf5af2' },
@@ -92,7 +92,7 @@ const FIB_EXT_LEVELS = [
 	{ ratio: 0.618, color: '#64d2ff' },
 	{ ratio: 1, color: '#ffd60a' },
 	{ ratio: 1.272, color: '#30d158' },
-	{ ratio: 1.618, color: '#0a84ff' },
+	{ ratio: 1.618, color: '#5ee580' },
 	{ ratio: 2.0, color: '#bf5af2' },
 	{ ratio: 2.618, color: '#ff375f' }
 ] as const;
@@ -102,10 +102,23 @@ function resolveTimeX(
 	unixSec: number,
 	width: number,
 	fromSec: number,
-	toSec: number
+	toSec: number,
+	tfSeconds: number
 ): number {
 	const direct = timeScale.timeToCoordinate(unixSec as Time);
 	if (direct !== null) return direct;
+
+	// Lightweight Charts v5 can return null outside candle timestamps (e.g. right offset whitespace).
+	// Interpolate smoothly from the visible logical range using integer indices.
+	const logicalRange = timeScale.getVisibleLogicalRange();
+	if (logicalRange && toSec > fromSec && tfSeconds > 0) {
+		const barOffset = (unixSec - toSec) / tfSeconds;
+		const frac =
+			logicalRange.to > logicalRange.from
+				? (logicalRange.to + barOffset - logicalRange.from) / (logicalRange.to - logicalRange.from)
+				: 1;
+		return frac * width;
+	}
 	if (unixSec < fromSec) return 0;
 	if (unixSec > toSec) return width;
 	const span = toSec - fromSec;
@@ -242,9 +255,9 @@ class OverlayPaneRenderer implements IPrimitivePaneRenderer {
 		canvasHeight: number
 	) {
 		const { drawing, x1, y1, x2, y2, x3, y3, yTp, tpPrice, selected } = item;
-		const color = drawing.color ?? (selected ? '#0a84ff' : '#f5f5f7');
+		const color = drawing.color ?? (selected ? '#30d158' : '#f5f5f7');
 
-		ctx.strokeStyle = selected ? '#0a84ff' : color;
+		ctx.strokeStyle = selected ? '#30d158' : color;
 		ctx.lineWidth = selected ? 2 : 1.5;
 		ctx.setLineDash([]);
 
@@ -261,7 +274,7 @@ class OverlayPaneRenderer implements IPrimitivePaneRenderer {
 			const label = `$${formatPrice(drawing.p1.price)}`;
 			const tw = ctx.measureText(label).width + 10;
 			const lx = drawing.type === 'hray' ? Math.min(canvasWidth - tw - 4, startX + 6) : 8;
-			ctx.fillStyle = selected ? '#0a84ff' : '#2c2c2e';
+			ctx.fillStyle = selected ? '#219641' : '#2c2c2e';
 			ctx.fillRect(lx, y1 - 16, tw, 14);
 			ctx.fillStyle = '#f5f5f7';
 			ctx.fillText(label, lx + 5, y1 - 5);
@@ -308,9 +321,9 @@ class OverlayPaneRenderer implements IPrimitivePaneRenderer {
 			const top = Math.min(y1, y2);
 			const w = Math.abs(x2 - x1);
 			const h = Math.abs(y2 - y1);
-			ctx.fillStyle = selected ? 'rgba(10, 132, 255, 0.16)' : 'rgba(10, 132, 255, 0.10)';
+			ctx.fillStyle = selected ? 'rgba(48, 209, 88, 0.16)' : 'rgba(48, 209, 88, 0.10)';
 			ctx.fillRect(left, top, w, h);
-			ctx.strokeStyle = selected ? '#0a84ff' : 'rgba(100, 210, 255, 0.65)';
+			ctx.strokeStyle = selected ? '#30d158' : 'rgba(94, 229, 128, 0.65)';
 			ctx.strokeRect(left, top, w, h);
 			this.drawAnchor(ctx, x1, y1, selected);
 			this.drawAnchor(ctx, x2, y2, selected);
@@ -329,20 +342,36 @@ class OverlayPaneRenderer implements IPrimitivePaneRenderer {
 				ctx.setLineDash([]);
 			}
 
-			const anchorLeft =
-				drawing.type === 'fibx' && x3 !== null ? Math.min(x1, x2, x3) : Math.min(x1, x2);
+			const anchorLeft = Math.max(
+				4,
+				drawing.type === 'fibx' && x3 !== null ? Math.min(x1, x2, x3) : Math.min(x1, x2)
+			);
 			const right = Math.max(canvasWidth - 70, x1, x2, x3 ?? 0);
+			const sortedLevels = [...item.fibLevels].sort((a, b) => a.y - b.y);
+			for (let i = 0; i < sortedLevels.length - 1; i++) {
+				const topLv = sortedLevels[i];
+				const botLv = sortedLevels[i + 1];
+				const h = botLv.y - topLv.y;
+				if (h > 1 && right > anchorLeft) {
+					ctx.fillStyle = i % 2 === 0 ? 'rgba(48, 209, 88, 0.05)' : 'rgba(255, 255, 255, 0.025)';
+					ctx.fillRect(anchorLeft, topLv.y, right - anchorLeft, h);
+				}
+			}
 			for (const lv of item.fibLevels) {
 				ctx.strokeStyle = lv.color;
-				ctx.lineWidth = lv.ratio === 0.5 || lv.ratio === 0.618 || lv.ratio === 1.618 ? 1.4 : 1;
+				ctx.lineWidth = lv.ratio === 0.5 || lv.ratio === 0.618 || lv.ratio === 1.618 ? 1.5 : 1;
 				ctx.setLineDash(lv.ratio === 0 || lv.ratio === 1 ? [] : [4, 3]);
 				ctx.beginPath();
 				ctx.moveTo(anchorLeft, lv.y);
 				ctx.lineTo(right, lv.y);
 				ctx.stroke();
 
+				const text = `${lv.ratio} ($${formatPrice(lv.price)})`;
+				const tw = ctx.measureText(text).width + 8;
+				ctx.fillStyle = 'rgba(11, 11, 13, 0.8)';
+				ctx.fillRect(anchorLeft + 2, lv.y - 13, tw, 12);
 				ctx.fillStyle = lv.color;
-				ctx.fillText(`${lv.ratio} ($${formatPrice(lv.price)})`, anchorLeft + 4, lv.y - 3);
+				ctx.fillText(text, anchorLeft + 6, lv.y - 3);
 			}
 			ctx.setLineDash([]);
 			this.drawAnchor(ctx, x1, y1, selected);
@@ -367,7 +396,7 @@ class OverlayPaneRenderer implements IPrimitivePaneRenderer {
 			const profitH = Math.max(2, Math.abs(yTp - y1));
 			ctx.fillStyle = 'rgba(48, 209, 88, 0.16)';
 			ctx.fillRect(left, profitTop, boxW, profitH);
-			ctx.strokeStyle = selected ? '#0a84ff' : 'rgba(48, 209, 88, 0.7)';
+			ctx.strokeStyle = selected ? '#30d158' : 'rgba(48, 209, 88, 0.7)';
 			ctx.lineWidth = selected ? 1.5 : 1;
 			ctx.strokeRect(left, profitTop, boxW, profitH);
 
@@ -376,7 +405,7 @@ class OverlayPaneRenderer implements IPrimitivePaneRenderer {
 			const riskH = Math.max(2, Math.abs(y2 - y1));
 			ctx.fillStyle = 'rgba(255, 69, 58, 0.16)';
 			ctx.fillRect(left, riskTop, boxW, riskH);
-			ctx.strokeStyle = selected ? '#0a84ff' : 'rgba(255, 69, 58, 0.7)';
+			ctx.strokeStyle = selected ? '#30d158' : 'rgba(255, 69, 58, 0.7)';
 			ctx.strokeRect(left, riskTop, boxW, riskH);
 
 			// Entry midline
@@ -401,7 +430,7 @@ class OverlayPaneRenderer implements IPrimitivePaneRenderer {
 			ctx.fillText(slLabel, left + 6, drawing.type === 'long' ? riskTop + riskH - 4 : riskTop + 12);
 
 			const badgeW = ctx.measureText(rrLabel).width + 10;
-			ctx.fillStyle = selected ? '#0a84ff' : '#2c2c2e';
+			ctx.fillStyle = selected ? '#219641' : '#2c2c2e';
 			ctx.fillRect(left + boxW - badgeW - 4, y1 - 8, badgeW, 16);
 			ctx.fillStyle = '#ffffff';
 			ctx.fillText(rrLabel, left + boxW - badgeW + 1, y1 + 3);
@@ -442,7 +471,7 @@ class OverlayPaneRenderer implements IPrimitivePaneRenderer {
 	}
 
 	private drawAnchor(ctx: CanvasRenderingContext2D, x: number, y: number, selected: boolean) {
-		ctx.fillStyle = selected ? '#0a84ff' : '#1c1c1e';
+		ctx.fillStyle = selected ? '#30d158' : '#1c1c1e';
 		ctx.strokeStyle = selected ? '#ffffff' : '#98989d';
 		ctx.lineWidth = 1.5;
 		ctx.beginPath();
@@ -556,8 +585,8 @@ export class ChartOverlaysPrimitive implements ISeriesPrimitive<Time> {
 
 		for (let i = this.drawings.length - 1; i >= 0; i--) {
 			const d = this.drawings[i];
-			const x1 = resolveTimeX(timeScale, d.p1.time, width, fromSec, toSec);
-			const x2 = resolveTimeX(timeScale, d.p2.time, width, fromSec, toSec);
+			const x1 = resolveTimeX(timeScale, d.p1.time, width, fromSec, toSec, this.tfSeconds);
+			const x2 = resolveTimeX(timeScale, d.p2.time, width, fromSec, toSec, this.tfSeconds);
 			const y1 = this.series.priceToCoordinate(d.p1.price);
 			const y2 = this.series.priceToCoordinate(d.p2.price);
 			if (y1 === null || y2 === null) continue;
@@ -594,7 +623,9 @@ export class ChartOverlaysPrimitive implements ISeriesPrimitive<Time> {
 				if (Math.hypot(x - px, y - py) <= 8) return d.id;
 			}
 			if (d.type === 'fib' || d.type === 'fibx') {
-				const x3 = d.p3 ? resolveTimeX(timeScale, d.p3.time, width, fromSec, toSec) : x2;
+				const x3 = d.p3
+					? resolveTimeX(timeScale, d.p3.time, width, fromSec, toSec, this.tfSeconds)
+					: x2;
 				const minX = Math.min(x1, x2, x3);
 				const maxX = Math.max(width - 70, x1, x2, x3);
 				if (x >= minX && x <= maxX) {
@@ -639,7 +670,7 @@ export class ChartOverlaysPrimitive implements ISeriesPrimitive<Time> {
 				const yMid = this.series.priceToCoordinate(z.midpoint);
 				if (yTop === null || yBot === null || yMid === null) continue;
 				const startSec = z.startTime ? Math.floor(z.startTime / 1000) : fromSec;
-				const x1 = resolveTimeX(timeScale, startSec, width, fromSec, toSec);
+				const x1 = resolveTimeX(timeScale, startSec, width, fromSec, toSec, this.tfSeconds);
 				resolvedFvgs.push({
 					x1,
 					x2: width,
@@ -663,7 +694,7 @@ export class ChartOverlaysPrimitive implements ISeriesPrimitive<Time> {
 				const yMid = this.series.priceToCoordinate(z.midpoint);
 				if (yTop === null || yBot === null || yMid === null) continue;
 				const startSec = Math.floor(z.timestamp / 1000);
-				const x1 = resolveTimeX(timeScale, startSec, width, fromSec, toSec);
+				const x1 = resolveTimeX(timeScale, startSec, width, fromSec, toSec, this.tfSeconds);
 				resolvedObs.push({
 					x1,
 					x2: width,
@@ -686,13 +717,15 @@ export class ChartOverlaysPrimitive implements ISeriesPrimitive<Time> {
 
 		if (this.showDrawings) {
 			for (const d of allDrawings) {
-				const x1 = resolveTimeX(timeScale, d.p1.time, width, fromSec, toSec);
-				const x2 = resolveTimeX(timeScale, d.p2.time, width, fromSec, toSec);
+				const x1 = resolveTimeX(timeScale, d.p1.time, width, fromSec, toSec, this.tfSeconds);
+				const x2 = resolveTimeX(timeScale, d.p2.time, width, fromSec, toSec, this.tfSeconds);
 				const y1 = this.series.priceToCoordinate(d.p1.price);
 				const y2 = this.series.priceToCoordinate(d.p2.price);
 				if (y1 === null || y2 === null) continue;
 
-				const x3 = d.p3 ? resolveTimeX(timeScale, d.p3.time, width, fromSec, toSec) : null;
+				const x3 = d.p3
+					? resolveTimeX(timeScale, d.p3.time, width, fromSec, toSec, this.tfSeconds)
+					: null;
 				const y3 = d.p3 ? this.series.priceToCoordinate(d.p3.price) : null;
 
 				const fibLevels: ResolvedLevel[] = [];

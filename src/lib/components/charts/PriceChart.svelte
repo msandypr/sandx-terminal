@@ -304,7 +304,10 @@
 	function selectTool(tool: DrawingTool) {
 		activeTool = tool;
 		resetPendingTool();
-		if (tool !== 'cursor') selectedDrawingId = null;
+		if (tool !== 'cursor') {
+			selectedDrawingId = null;
+			showDrawings = true;
+		}
 	}
 
 	function setSelectedRr(rr: number) {
@@ -335,7 +338,7 @@
 		persistDrawings();
 	}
 
-	function pointFromPointerEvent(e: MouseEvent): DrawingPoint | null {
+	function pointFromPointerEvent(e: PointerEvent | MouseEvent): DrawingPoint | null {
 		if (!chart || !candleSeries || !chartContainer) return null;
 		const rect = chartContainer.getBoundingClientRect();
 		const x = e.clientX - rect.left;
@@ -391,39 +394,15 @@
 		return { time: unixSec, price };
 	}
 
-	function handleDrawingClick(e: MouseEvent) {
-		if (activeTool === 'cursor') return;
-		const pt = pointFromPointerEvent(e);
-		if (!pt) return;
+	let dragStartPos: { x: number; y: number } | null = null;
 
-		if (activeTool === 'hline' || activeTool === 'hray' || activeTool === 'vline') {
-			drawings = [
-				...drawings,
-				{
-					id: crypto.randomUUID(),
-					type: activeTool,
-					p1: pt,
-					p2: pt,
-					color: activeTool === 'vline' ? '#98989d' : '#0a84ff'
-				}
-			];
-			persistDrawings();
-			selectTool('cursor');
-			return;
-		}
-
-		if (!pendingPoint1) {
-			pendingPoint1 = pt;
-			previewPoint = pt;
-			return;
-		}
-
+	function finalizeDrawingAt(pt: DrawingPoint) {
+		if (!pendingPoint1) return;
 		if (activeTool === 'fibx' && !pendingPoint2) {
 			pendingPoint2 = pt;
 			previewPoint = pt;
 			return;
 		}
-
 		if (activeTool === 'fibx' && pendingPoint2) {
 			drawings = [
 				...drawings,
@@ -439,10 +418,9 @@
 			selectTool('cursor');
 			return;
 		}
-
 		const created: ChartDrawing = {
 			id: crypto.randomUUID(),
-			type: activeTool,
+			type: activeTool as Exclude<DrawingTool, 'cursor'>,
 			p1: pendingPoint1,
 			p2: pt,
 			rr: activeTool === 'long' || activeTool === 'short' ? 2 : undefined,
@@ -457,10 +435,58 @@
 		}
 	}
 
-	function handleDrawingMove(e: MouseEvent) {
+	function handleDrawingPointerDown(e: PointerEvent) {
+		if (activeTool === 'cursor' || e.button !== 0) return;
+		e.preventDefault();
+		e.stopPropagation();
+		const target = e.currentTarget as HTMLElement | null;
+		target?.setPointerCapture?.(e.pointerId);
+
+		const pt = pointFromPointerEvent(e);
+		if (!pt) return;
+
+		if (activeTool === 'hline' || activeTool === 'hray' || activeTool === 'vline') {
+			drawings = [
+				...drawings,
+				{
+					id: crypto.randomUUID(),
+					type: activeTool,
+					p1: pt,
+					p2: pt,
+					color: activeTool === 'vline' ? '#98989d' : '#30d158'
+				}
+			];
+			persistDrawings();
+			selectTool('cursor');
+			return;
+		}
+
+		if (!pendingPoint1) {
+			pendingPoint1 = pt;
+			previewPoint = pt;
+			dragStartPos = { x: e.clientX, y: e.clientY };
+			return;
+		}
+
+		dragStartPos = null;
+		finalizeDrawingAt(pt);
+	}
+
+	function handleDrawingPointerMove(e: PointerEvent) {
 		if (activeTool === 'cursor' || !pendingPoint1) return;
 		const pt = pointFromPointerEvent(e);
 		if (pt) previewPoint = pt;
+	}
+
+	function handleDrawingPointerUp(e: PointerEvent) {
+		if (activeTool === 'cursor' || !pendingPoint1 || !dragStartPos) return;
+		const dist = Math.hypot(e.clientX - dragStartPos.x, e.clientY - dragStartPos.y);
+		dragStartPos = null;
+		// Support click-and-drag seamlessly in addition to click-then-click.
+		if (dist >= 10) {
+			const pt = pointFromPointerEvent(e);
+			if (pt) finalizeDrawingAt(pt);
+		}
 	}
 
 	function handleGlobalKeydown(e: KeyboardEvent) {
@@ -742,7 +768,9 @@
 	});
 
 	$effect(() => {
-		overlaysPrimitive?.setState({
+		if (!chartReady || !overlaysPrimitive) return;
+		void marketStore.candlesRevision;
+		overlaysPrimitive.setState({
 			fvgs: fvgZones,
 			obs: obZones,
 			showFvg,
@@ -1026,8 +1054,8 @@
 	}
 
 	const toolButtonClass = (active: boolean) =>
-		`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0a84ff] ${
-			active ? 'bg-[#0a84ff] text-white' : 'text-[#98989d] hover:bg-white/[0.08] hover:text-white'
+		`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#30d158] ${
+			active ? 'btn-kumo text-white' : 'text-[#98989d] hover:bg-white/[0.08] hover:text-white'
 		}`;
 
 	const toolHint = $derived.by(() => {
@@ -1041,9 +1069,9 @@
 			return 'klik titik C (retracement)';
 		}
 		if (activeTool === 'long' || activeTool === 'short') {
-			return pendingPoint1 ? 'klik harga Stop Loss' : 'klik harga Entry';
+			return pendingPoint1 ? 'klik/lepas di Stop Loss' : 'klik/tarik dari Entry';
 		}
-		return pendingPoint1 ? 'klik titik kedua' : 'klik titik pertama';
+		return pendingPoint1 ? 'klik/lepas titik kedua' : 'klik/tarik titik pertama';
 	});
 </script>
 
@@ -1078,7 +1106,7 @@
 			<button
 				type="button"
 				onclick={() => onOpenSearch?.()}
-				class="flex items-center gap-1.5 rounded-lg bg-[#2c2c2e] px-2.5 py-1.5 font-semibold text-white transition-colors hover:bg-[#3a3a3c] focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none"
+				class="flex items-center gap-1.5 rounded-lg bg-[#2c2c2e] px-2.5 py-1.5 font-semibold text-white transition-colors hover:bg-[#3a3a3c] focus-visible:ring-2 focus-visible:ring-[#30d158] focus-visible:outline-none"
 				title="Ganti coin (Cmd+K)"
 			>
 				<Search class="h-3.5 w-3.5 text-[#98989d]" aria-hidden="true" />
@@ -1092,7 +1120,7 @@
 			aria-label="Pilih exchange"
 			value={marketStore.exchange}
 			onchange={handleExchangeSelect}
-			class="rounded-lg border-0 bg-[#2c2c2e] py-1.5 pr-8 pl-2.5 text-[12px] font-medium text-[#f5f5f7] focus:ring-2 focus:ring-[#0a84ff] focus:outline-none"
+			class="rounded-lg border-0 bg-[#2c2c2e] py-1.5 pr-8 pl-2.5 text-[12px] font-medium text-[#f5f5f7] focus:ring-2 focus:ring-[#30d158] focus:outline-none"
 		>
 			{#each VALID_EXCHANGES as ex (ex)}
 				<option value={ex}>{EXCHANGE_META[ex].label}</option>
@@ -1107,9 +1135,9 @@
 					type="button"
 					onclick={() => marketStore.setTimeframe(tf)}
 					disabled={marketStore.loading}
-					class="shrink-0 rounded-[7px] px-2 py-1 text-[11px] font-medium tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none disabled:opacity-50 {marketStore.timeframe ===
+					class="shrink-0 rounded-[7px] px-2 py-1 text-[11px] font-medium tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-[#30d158] focus-visible:outline-none disabled:opacity-50 {marketStore.timeframe ===
 					tf
-						? 'bg-[#0a84ff] font-semibold text-white'
+						? 'btn-kumo font-semibold text-white'
 						: 'text-[#98989d] hover:bg-white/[0.06] hover:text-white'}"
 				>
 					{TIMEFRAME_LABELS[tf]}
@@ -1121,14 +1149,14 @@
 			<button
 				type="button"
 				onclick={() => (isIndicatorMenuOpen = !isIndicatorMenuOpen)}
-				class="flex items-center gap-1.5 rounded-lg bg-[#2c2c2e] px-2.5 py-1.5 text-[12px] font-medium text-[#f5f5f7] transition-colors hover:bg-[#3a3a3c] focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none"
+				class="flex items-center gap-1.5 rounded-lg bg-[#2c2c2e] px-2.5 py-1.5 text-[12px] font-medium text-[#f5f5f7] transition-colors hover:bg-[#3a3a3c] focus-visible:ring-2 focus-visible:ring-[#30d158] focus-visible:outline-none"
 				aria-expanded={isIndicatorMenuOpen}
 				aria-label="Pengaturan indikator chart"
 			>
 				<SlidersHorizontal class="h-3.5 w-3.5 text-[#98989d]" aria-hidden="true" />
 				<span>Indikator</span>
 				<span
-					class="py-0.2 rounded bg-[#0a84ff] px-1.5 text-[10px] font-semibold text-white tabular-nums"
+					class="py-0.2 rounded bg-[#30d158] px-1.5 text-[10px] font-semibold text-black tabular-nums"
 				>
 					{activeIndicatorCount}
 				</span>
@@ -1161,7 +1189,7 @@
 							<span class={opt.active ? 'font-medium text-white' : 'text-[#98989d]'}>
 								{opt.label}
 							</span>
-							<span class="h-2 w-2 rounded-full {opt.active ? 'bg-[#0a84ff]' : 'bg-[#3a3a3c]'}"
+							<span class="h-2 w-2 rounded-full {opt.active ? 'bg-[#30d158]' : 'bg-[#3a3a3c]'}"
 							></span>
 						</button>
 					{/each}
@@ -1178,7 +1206,7 @@
 			</span>
 			<a
 				href={resolve('/signals')}
-				class="flex items-center gap-1.5 rounded-lg bg-[#0a84ff]/15 px-2.5 py-1 font-semibold text-[#64d2ff] transition-colors hover:bg-[#0a84ff]/25 focus-visible:ring-2 focus-visible:ring-[#0a84ff] focus-visible:outline-none"
+				class="btn-kumo flex items-center gap-1.5 px-3 py-1 text-[12px] font-semibold focus-visible:ring-2 focus-visible:ring-[#30d158] focus-visible:outline-none"
 			>
 				<Activity class="h-3.5 w-3.5" aria-hidden="true" />
 				<span>Signal</span>
@@ -1475,13 +1503,14 @@
 			<div bind:this={chartContainer} class="h-full w-full"></div>
 
 			{#if activeTool !== 'cursor'}
-				<button
-					type="button"
+				<div
+					role="application"
 					aria-label="Area gambar chart"
-					class="absolute inset-0 z-10 cursor-crosshair bg-transparent"
-					onclick={handleDrawingClick}
-					onmousemove={handleDrawingMove}
-				></button>
+					class="absolute inset-0 z-10 cursor-crosshair touch-none bg-transparent select-none"
+					onpointerdown={handleDrawingPointerDown}
+					onpointermove={handleDrawingPointerMove}
+					onpointerup={handleDrawingPointerUp}
+				></div>
 			{/if}
 
 			<!-- Clean OHLC + Inline Indicator Chips -->
@@ -1578,7 +1607,7 @@
 
 				{#if activeTool !== 'cursor'}
 					<div
-						class="w-fit rounded-lg border border-[#0a84ff]/40 bg-[#141416]/95 px-2.5 py-1 text-[11px] font-medium text-[#64d2ff]"
+						class="w-fit rounded-lg border border-[#30d158]/40 bg-[#141416]/95 px-2.5 py-1 text-[11px] font-medium text-[#5ee580]"
 					>
 						{activeTool.toUpperCase()}: {toolHint} · Esc batal
 					</div>
@@ -1595,7 +1624,7 @@
 								onclick={() => setSelectedRr(r)}
 								class="rounded px-1.5 py-0.5 font-semibold tabular-nums transition-colors {(selectedDrawing.rr ??
 									2) === r
-									? 'bg-[#0a84ff] text-white'
+									? 'btn-kumo text-white'
 									: 'text-[#d1d1d6] hover:bg-white/[0.1]'}"
 							>
 								1:{r}
@@ -1616,7 +1645,7 @@
 				<div
 					class="pointer-events-none absolute top-2.5 right-20 z-20 flex items-center gap-1.5 rounded-lg bg-[#1c1c1e]/90 px-2.5 py-1 text-[11px] text-[#d1d1d6]"
 				>
-					<RefreshCw class="h-3 w-3 animate-spin text-[#0a84ff]" aria-hidden="true" />
+					<RefreshCw class="h-3 w-3 animate-spin text-[#30d158]" aria-hidden="true" />
 					<span>Memuat histori...</span>
 				</div>
 			{/if}
@@ -1634,7 +1663,7 @@
 						<button
 							type="button"
 							onclick={() => marketStore.fetchMarketData()}
-							class="flex items-center gap-1.5 rounded-lg bg-[#0a84ff] px-3.5 py-1.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#0071e3]"
+							class="btn-kumo flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-semibold"
 						>
 							<RefreshCw class="h-3.5 w-3.5" aria-hidden="true" /> Coba lagi
 						</button>
