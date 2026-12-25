@@ -75,7 +75,8 @@ export function findFairValueGaps(candles: Candle[]): FvgZone[] {
 }
 
 /**
- * Get the nearest active, unmitigated FVG relative to current price
+ * Get the nearest active, unmitigated FVG relative to current price.
+ * Prefers fresh FVGs whose 50% midpoint (CE) has not been heavily retested.
  */
 export function getNearestUnmitigatedFvg(candles: Candle[]): FvgZone | null {
 	if (candles.length === 0) return null;
@@ -85,12 +86,28 @@ export function getNearestUnmitigatedFvg(candles: Candle[]): FvgZone | null {
 	const unmitigated = allFvgs.filter((f) => !f.isMitigated);
 	if (unmitigated.length === 0) return null;
 
-	// Sort by closeness to current price
-	unmitigated.sort((a, b) => {
+	const isFresh = (fvg: FvgZone): boolean => {
+		const startTime = fvg.startTime;
+		if (startTime === undefined) return true;
+		const startIdx = candles.findIndex((c) => c.timestamp > startTime);
+		if (startIdx < 0) return true;
+		let midTouches = 0;
+		for (let i = startIdx + 2; i < candles.length; i++) {
+			if (fvg.type === 'BULLISH' && candles[i].low <= fvg.midpoint) midTouches += 1;
+			if (fvg.type === 'BEARISH' && candles[i].high >= fvg.midpoint) midTouches += 1;
+			if (midTouches >= 2) return false;
+		}
+		return true;
+	};
+
+	const fresh = unmitigated.filter(isFresh);
+	const pool = fresh.length > 0 ? fresh : unmitigated;
+
+	pool.sort((a, b) => {
 		const distA = Math.min(Math.abs(currentPrice - a.top), Math.abs(currentPrice - a.bottom));
 		const distB = Math.min(Math.abs(currentPrice - b.top), Math.abs(currentPrice - b.bottom));
 		return distA - distB;
 	});
 
-	return unmitigated[0];
+	return pool[0];
 }

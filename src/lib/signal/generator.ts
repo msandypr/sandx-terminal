@@ -1,4 +1,10 @@
-import type { Candle, DerivativesData, InstitutionalAlpha, Timeframe } from '../types/market';
+import type {
+	Candle,
+	DerivativesData,
+	InstitutionalAlpha,
+	KeyPriceLevels,
+	Timeframe
+} from '../types/market';
 import type { Signal, SignalDirection } from '../types/signal';
 import {
 	computeIndicators,
@@ -8,6 +14,7 @@ import {
 	getNearestUnmitigatedFvg
 } from '../indicators';
 import { computeIctBias } from '../analysis/ict';
+import { deriveLevelsFromCandles } from '../analysis/levels';
 import { detectMarketRegime } from '../analysis/regime';
 import { detectTradingSession } from '../analysis/session';
 import { calculateDeltaOi, type BybitOiPoint } from '../analysis/oi';
@@ -23,13 +30,30 @@ export type SignalGenerationOptions = {
 	derivatives?: DerivativesData | null;
 	htfCandles?: Candle[] | null;
 	oiHistory?: BybitOiPoint[];
+	levels?: KeyPriceLevels | null;
+	btcBias?: 'BULLISH' | 'BEARISH' | 'NEUTRAL' | null;
+	liveCandleOpen?: boolean;
+	hasDerivatives?: boolean;
 };
 
 /**
- * Generate comprehensive Signal for a symbol and timeframe with institutional alpha
+ * Generate comprehensive Signal for a symbol and timeframe with institutional alpha.
+ * When liveCandleOpen is true, indicators and triggers run on closed candles to prevent
+ * repainting and partial-volume false WAIT signals.
  */
 export function generateSignal(options: SignalGenerationOptions): Signal {
-	const { symbol, timeframe, candles, derivatives, htfCandles, oiHistory = [] } = options;
+	const {
+		symbol,
+		timeframe,
+		candles,
+		derivatives,
+		htfCandles,
+		oiHistory = [],
+		levels: providedLevels = null,
+		btcBias = null,
+		liveCandleOpen = false,
+		hasDerivatives
+	} = options;
 
 	if (candles.length < 30) {
 		return {
@@ -62,28 +86,32 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 		};
 	}
 
-	const indicators = computeIndicators(candles);
-	const regime = detectMarketRegime(candles, indicators);
+	const livePrice = candles[candles.length - 1].close;
+	const analysisCandles = liveCandleOpen && candles.length >= 32 ? candles.slice(0, -1) : candles;
 
-	// Compute Institutional Alpha Analytics
+	const indicators = computeIndicators(analysisCandles);
+	const regime = detectMarketRegime(analysisCandles, indicators);
+	const levels = providedLevels ?? deriveLevelsFromCandles(analysisCandles);
+
 	const divergence = detectRsiDivergence(
-		candles,
+		analysisCandles,
 		indicators.rsiSeries,
 		indicators.structure.swingHighs,
 		indicators.structure.swingLows
 	);
 
 	const liquiditySweep = detectLiquiditySweep(
-		candles,
+		analysisCandles,
 		indicators.structure.swingHighs,
-		indicators.structure.swingLows
+		indicators.structure.swingLows,
+		levels
 	);
 
-	const nearestFvg = getNearestUnmitigatedFvg(candles);
-	const orderBlocks = findOrderBlocks(candles, 120);
-	const ictBias = computeIctBias(candles, indicators.structure, null);
-	const session = detectTradingSession(candles[candles.length - 1].timestamp);
-	const deltaOi = calculateDeltaOi(oiHistory, candles);
+	const nearestFvg = getNearestUnmitigatedFvg(analysisCandles);
+	const orderBlocks = findOrderBlocks(analysisCandles, 120);
+	const ictBias = computeIctBias(analysisCandles, indicators.structure, levels);
+	const session = detectTradingSession(analysisCandles[analysisCandles.length - 1].timestamp);
+	const deltaOi = calculateDeltaOi(oiHistory, analysisCandles);
 
 	const institutional: InstitutionalAlpha = {
 		deltaOi,
@@ -93,7 +121,6 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 		session
 	};
 
-	// Determine HTF bias if provided
 	let htfBias: 'BULLISH' | 'BEARISH' | 'NEUTRAL' = 'NEUTRAL';
 	if (htfCandles && htfCandles.length >= 30) {
 		const htfIndicators = computeIndicators(htfCandles);
@@ -102,9 +129,15 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 		else if (htfRegime.regime === 'TRENDING_BEAR') htfBias = 'BEARISH';
 	}
 
-	const setup = evaluateStrategies(candles, indicators, regime, derivatives);
+	const setup = evaluateStrategies(analysisCandles, indicators, regime, derivatives, {
+		levels,
+		ictBias,
+		orderBlocks,
+		liquiditySweep,
+		nearestFvg,
+		divergence
+	});
 
-	// If no setup detected, check overall regime bias for WAIT signal
 	if (!setup) {
 		const defaultDirection =
 			regime.regime === 'TRENDING_BULL'
@@ -114,27 +147,27 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 					: 'LONG';
 		const scoreBreakdown = calculateSignalScore(
 			defaultDirection,
-			candles,
+			analysisCandles,
 			indicators,
 			regime,
 			derivatives,
 			htfBias,
 			institutional,
 			ictBias,
-			orderBlocks
+			orderBlocks,
+			hasDerivatives
 		);
 
-		const currentPrice = candles[candles.length - 1].close;
 		const waitReasons = [
-			`Regime is ${regime.description}`,
-			`Structure is ${indicators.structure.structureLabel}`,
-			'Waiting for optimal pullback or breakout confirmation'
+			`Regime: ${regime.description}`,
+			`Struktur: ${indicators.structure.structureLabel}`,
+			'Menunggu konfirmasi pullback, breakout, atau sweep likuiditas pada candle tutup'
 		];
 
 		if (deltaOi.type === 'LONG_BUILDUP') {
-			waitReasons.push(`Delta OI indicates Long Buildup (+${deltaOi.deltaOiPercent}% OI)`);
+			waitReasons.push(`Delta OI menunjukkan Long Buildup (+${deltaOi.deltaOiPercent}% OI)`);
 		} else if (deltaOi.type === 'SHORT_BUILDUP') {
-			waitReasons.push(`Delta OI indicates Short Buildup (+${deltaOi.deltaOiPercent}% OI)`);
+			waitReasons.push(`Delta OI menunjukkan Short Buildup (+${deltaOi.deltaOiPercent}% OI)`);
 		}
 
 		if (divergence.type !== 'NONE') {
@@ -150,7 +183,7 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 			scoreBreakdown,
 			probability: 50,
 			expectancy: 0,
-			entry: currentPrice,
+			entry: livePrice,
 			stopLoss: 0,
 			takeProfit: 0,
 			riskReward: 0,
@@ -158,35 +191,61 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 			regime: regime.regime,
 			institutional,
 			reasons: waitReasons,
-			risks: ['No high-probability trigger candle at current level'],
+			risks: ['Belum ada trigger candle probabilitas tinggi pada bar terakhir'],
 			createdAt: Date.now()
 		};
 	}
 
-	// Check HTF conflict
-	const htfConflict =
-		(setup.direction === 'LONG' && htfBias === 'BEARISH') ||
-		(setup.direction === 'SHORT' && htfBias === 'BULLISH');
+	const isSweepReversal =
+		setup.strategyName === 'Liquidity Sweep Reversal' ||
+		setup.strategyName === 'Liquidity Sweep Rejection';
 
-	const scoreBreakdown = calculateSignalScore(
+	// Allow SFP reversal setups to counter-trade an overextended HTF when aligned with a real sweep.
+	const htfConflict =
+		!isSweepReversal &&
+		((setup.direction === 'LONG' && htfBias === 'BEARISH') ||
+			(setup.direction === 'SHORT' && htfBias === 'BULLISH'));
+
+	const rawScoreBreakdown = calculateSignalScore(
 		setup.direction,
-		candles,
+		analysisCandles,
 		indicators,
 		regime,
 		derivatives,
 		htfBias,
 		institutional,
 		ictBias,
-		orderBlocks
+		orderBlocks,
+		hasDerivatives
 	);
 
-	const riskEval = evaluateRiskAndNoTrade(setup, scoreBreakdown, htfConflict);
-
-	let direction: SignalDirection = setup.direction;
+	let adjustedTotal = rawScoreBreakdown.total;
 	const reasons = [...setup.reasons];
 	const risks = [...setup.risks];
 	let hardBlockReason: string | null = null;
 	let waitGateReason: string | null = null;
+
+	// BTC Market Beta Gate for altcoins
+	if (btcBias && btcBias !== 'NEUTRAL') {
+		const btcConflicts =
+			(setup.direction === 'LONG' && btcBias === 'BEARISH') ||
+			(setup.direction === 'SHORT' && btcBias === 'BULLISH');
+		if (btcConflicts) {
+			if ((indicators.latest.rvol ?? 0) < 1.8) {
+				adjustedTotal = Math.max(0, adjustedTotal - 8);
+				risks.push(`Berlawanan arah dengan tren BTC (${btcBias}), skor dikurangi 8 poin`);
+			} else {
+				risks.push(`Berlawanan dengan tren BTC (${btcBias}), tapi didukung volume relatif tinggi`);
+			}
+		} else {
+			reasons.push(`Selaras dengan bias BTC (${btcBias})`);
+		}
+	}
+
+	const scoreBreakdown = { ...rawScoreBreakdown, total: adjustedTotal };
+	const riskEval = evaluateRiskAndNoTrade(setup, scoreBreakdown, htfConflict);
+
+	let direction: SignalDirection = setup.direction;
 
 	const slDistPct =
 		setup.entry > 0 ? (Math.abs(setup.entry - setup.stopLoss) / setup.entry) * 100 : 0;
@@ -194,8 +253,20 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 		hardBlockReason = `Stop Loss terlalu rapat (${slDistPct.toFixed(2)}%), rawan tersapu noise wick`;
 	}
 
+	// Guard against chasing or acting on an already invalidated closed-candle setup in live mode.
+	if (liveCandleOpen) {
+		const atr = indicators.latest.atr ?? setup.entry * 0.01;
+		if (setup.direction === 'LONG' && livePrice <= setup.stopLoss) {
+			hardBlockReason ??= 'Harga live sudah menembus Stop Loss setup candle sebelumnya';
+		} else if (setup.direction === 'SHORT' && livePrice >= setup.stopLoss) {
+			hardBlockReason ??= 'Harga live sudah menembus Stop Loss setup candle sebelumnya';
+		} else if (Math.abs(livePrice - setup.entry) > atr * 1.1) {
+			waitGateReason ??= `Harga live sudah menjauh dari entry (>$${formatPrice(atr * 1.1)}), tunggu retest`;
+		}
+	}
+
 	if (indicators.latest.rvol !== null && indicators.latest.rvol < 0.7) {
-		waitGateReason = `Volume sepi (RVol ${indicators.latest.rvol}x < 0.7x), tunggu partisipasi pasar`;
+		waitGateReason ??= `Volume candle tutup sepi (RVol ${indicators.latest.rvol}x < 0.7x), tunggu partisipasi pasar`;
 	}
 
 	if (ictBias) {
@@ -210,58 +281,57 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 		}
 	}
 
-	// Add institutional confluence reasons & enforce counter-signal gates.
 	if (setup.direction === 'LONG') {
 		if (deltaOi.type === 'LONG_BUILDUP') {
-			reasons.push(`Delta OI confirms Long Buildup (+${deltaOi.deltaOiPercent}% OI)`);
+			reasons.push(`Delta OI mengonfirmasi Long Buildup (+${deltaOi.deltaOiPercent}% OI)`);
 		} else if (deltaOi.type === 'SHORT_COVERING') {
 			risks.push(
-				`Pump driven by Short Covering/Squeeze (${deltaOi.deltaOiPercent}% OI), vulnerable to sharp rejection`
+				`Kenaikan didorong Short Covering (${deltaOi.deltaOiPercent}% OI), rawan penolakan cepat`
 			);
 			waitGateReason ??= 'Kenaikan didorong Short Covering (bukan uang baru)';
 		}
 
 		if (divergence.type === 'HIDDEN_BULLISH') {
-			reasons.push(`Hidden Bullish Divergence active (strong trend continuation confluence)`);
+			reasons.push('Hidden Bullish Divergence aktif (konfluensi kelanjutan tren)');
 		} else if (divergence.type === 'REGULAR_BEARISH') {
-			risks.push(`Regular Bearish Divergence present (momentum exhaustion warning)`);
+			risks.push('Regular Bearish Divergence terdeteksi (momentum melemah)');
 			waitGateReason ??= 'Ada Regular Bearish Divergence berlawanan';
 		}
 
 		if (liquiditySweep.type === 'BULLISH_SFP') {
 			reasons.push(
-				`Bullish SFP detected: Liquidity swept and reclaimed at $${formatPrice(liquiditySweep.sweepLevel)}`
+				`Bullish SFP: likuiditas disapu dan direclaim di $${formatPrice(liquiditySweep.sweepLevel)}`
 			);
 		} else if (liquiditySweep.type === 'BEARISH_SFP') {
 			risks.push(
-				`Bearish SFP overhead: Upper wick rejection at $${formatPrice(liquiditySweep.sweepLevel)}`
+				`Bearish SFP di atas harga: penolakan wick di $${formatPrice(liquiditySweep.sweepLevel)}`
 			);
 			hardBlockReason ??= 'Terdeteksi Bearish SFP (sweep atas gagal)';
 		}
 	} else if (setup.direction === 'SHORT') {
 		if (deltaOi.type === 'SHORT_BUILDUP') {
-			reasons.push(`Delta OI confirms Short Buildup (+${deltaOi.deltaOiPercent}% OI)`);
+			reasons.push(`Delta OI mengonfirmasi Short Buildup (+${deltaOi.deltaOiPercent}% OI)`);
 		} else if (deltaOi.type === 'LONG_LIQUIDATION') {
 			risks.push(
-				`Drop driven by Long Liquidation flush (${deltaOi.deltaOiPercent}% OI), watch for absorption bounce`
+				`Penurunan didorong Long Liquidation (${deltaOi.deltaOiPercent}% OI), rawan pantulan`
 			);
 			waitGateReason ??= 'Penurunan didorong Long Liquidation (rawan pantulan)';
 		}
 
 		if (divergence.type === 'HIDDEN_BEARISH') {
-			reasons.push(`Hidden Bearish Divergence active (strong trend continuation confluence)`);
+			reasons.push('Hidden Bearish Divergence aktif (konfluensi kelanjutan turun)');
 		} else if (divergence.type === 'REGULAR_BULLISH') {
-			risks.push(`Regular Bullish Divergence present (downward momentum loss)`);
+			risks.push('Regular Bullish Divergence terdeteksi (tekanan jual melemah)');
 			waitGateReason ??= 'Ada Regular Bullish Divergence berlawanan';
 		}
 
 		if (liquiditySweep.type === 'BEARISH_SFP') {
 			reasons.push(
-				`Bearish SFP detected: High swept and rejected at $${formatPrice(liquiditySweep.sweepLevel)}`
+				`Bearish SFP: high disapu dan ditolak di $${formatPrice(liquiditySweep.sweepLevel)}`
 			);
 		} else if (liquiditySweep.type === 'BULLISH_SFP') {
 			risks.push(
-				`Bullish SFP below: Lower wick reclaimed at $${formatPrice(liquiditySweep.sweepLevel)}`
+				`Bullish SFP di bawah harga: wick reclaim di $${formatPrice(liquiditySweep.sweepLevel)}`
 			);
 			hardBlockReason ??= 'Terdeteksi Bullish SFP (sweep bawah ditolak)';
 		}
@@ -278,7 +348,7 @@ export function generateSignal(options: SignalGenerationOptions): Signal {
 		risks.unshift(waitGateReason);
 	} else if (scoreBreakdown.total < 70) {
 		direction = 'WAIT';
-		reasons.unshift('Setup forming but Quality Score below ideal threshold (70)');
+		reasons.unshift('Setup terbentuk namun skor kualitas di bawah ambang ideal (70)');
 	}
 
 	return {

@@ -14,8 +14,8 @@ export type OrderBlockZone = {
 
 /**
  * Detect institutional Order Blocks (OB)
- * - Bullish OB: Last down (bearish) candle before a strong upward displacement
- * - Bearish OB: Last up (bullish) candle before a strong downward displacement
+ * - Bullish OB: Last down (bearish) candle before a strong upward displacement (2-bar or 1-bar marubozu)
+ * - Bearish OB: Last up (bullish) candle before a strong downward displacement (2-bar or 1-bar marubozu)
  */
 export function findOrderBlocks(candles: Candle[], lookback: number = 50): OrderBlockZone[] {
 	const len = candles.length;
@@ -30,19 +30,28 @@ export function findOrderBlocks(candles: Candle[], lookback: number = 50): Order
 		const next2 = candles[i + 2];
 
 		const cBody = Math.abs(c.close - c.open);
-		const avgBody = (Math.abs(next1.close - next1.open) + Math.abs(next2.close - next2.open)) / 2;
+		const next1Body = Math.abs(next1.close - next1.open);
+		const next1Range = next1.high - next1.low;
+		const avgBody = (next1Body + Math.abs(next2.close - next2.open)) / 2;
 
-		// 1. Bullish Order Block (Demand): Bearish candle followed by strong bullish expansion
 		const isBearishCandle = c.close < c.open;
-		const isStrongUpDisplacement =
-			next1.close > next1.open && next2.close > next2.open && next1.close > c.high;
+		const isTwoBarUp =
+			next1.close > next1.open &&
+			next2.close > next2.open &&
+			next1.close > c.high &&
+			avgBody > cBody * 0.8;
+		const isMarubozuUp =
+			next1.close > next1.open &&
+			next1.close > c.high &&
+			next1Range > 0 &&
+			next1Body >= next1Range * 0.65 &&
+			next1Body > cBody * 1.3;
 
-		if (isBearishCandle && isStrongUpDisplacement && avgBody > cBody * 0.8) {
+		if (isBearishCandle && (isTwoBarUp || isMarubozuUp)) {
 			const top = c.high;
 			const bottom = c.low;
 			const midpoint = roundPrice((top + bottom) / 2, top);
 
-			// Check if mitigated (price traded below the OB low)
 			let isMitigated = false;
 			for (let j = i + 3; j < len; j++) {
 				if (candles[j].low < bottom) {
@@ -63,17 +72,24 @@ export function findOrderBlocks(candles: Candle[], lookback: number = 50): Order
 			});
 		}
 
-		// 2. Bearish Order Block (Supply): Bullish candle followed by strong downward expansion
 		const isBullishCandle = c.close > c.open;
-		const isStrongDownDisplacement =
-			next1.close < next1.open && next2.close < next2.open && next1.close < c.low;
+		const isTwoBarDown =
+			next1.close < next1.open &&
+			next2.close < next2.open &&
+			next1.close < c.low &&
+			avgBody > cBody * 0.8;
+		const isMarubozuDown =
+			next1.close < next1.open &&
+			next1.close < c.low &&
+			next1Range > 0 &&
+			next1Body >= next1Range * 0.65 &&
+			next1Body > cBody * 1.3;
 
-		if (isBullishCandle && isStrongDownDisplacement && avgBody > cBody * 0.8) {
+		if (isBullishCandle && (isTwoBarDown || isMarubozuDown)) {
 			const top = c.high;
 			const bottom = c.low;
 			const midpoint = roundPrice((top + bottom) / 2, top);
 
-			// Check if mitigated (price traded above the OB high)
 			let isMitigated = false;
 			for (let j = i + 3; j < len; j++) {
 				if (candles[j].high > top) {

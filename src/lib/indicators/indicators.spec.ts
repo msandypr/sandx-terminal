@@ -15,8 +15,14 @@ import { findFairValueGaps } from './fvg';
 import type { SwingPoint } from './structure';
 import { detectTradingSession, getWorldMarketStatus } from '../analysis/session';
 import { computeIctBias } from '../analysis/ict';
+import { deriveLevelsFromCandles } from '../analysis/levels';
+import { resampleHtfCandles } from '../analysis/htf';
+import { computeAdaptiveTarget } from '../strategies/targets';
+import { calculateSignalScore } from '../signal/scorer';
 import { calculateDeltaOi } from '../analysis/oi';
 import { analyzeMarketStructure } from './structure';
+import { computeIndicators } from './index';
+import { detectMarketRegime } from '../analysis/regime';
 import { generateSignal } from '../signal/generator';
 import { isValidSymbol, parseExchange, parseTimeframe, type Candle } from '../types/market';
 
@@ -316,5 +322,194 @@ describe('Risk Engine, Signal Generation & Input Validation', () => {
 		expect(ict!.eqLevel).toBeGreaterThan(ict!.rangeLow);
 		expect(ict!.eqLevel).toBeLessThan(ict!.rangeHigh);
 		expect(ict!.zone).toBe('PREMIUM');
+	});
+
+	it('resamples LTF candles into grouped HTF OHLCV bars accurately', () => {
+		const candles = makeCandles(10, 1);
+		const htf = resampleHtfCandles(candles, 4);
+
+		expect(htf.length).toBe(2);
+		expect(htf[0].open).toBe(candles[0].open);
+		expect(htf[0].close).toBe(candles[3].close);
+		expect(htf[0].high).toBe(Math.max(...candles.slice(0, 4).map((c) => c.high)));
+		expect(htf[0].low).toBe(Math.min(...candles.slice(0, 4).map((c) => c.low)));
+		expect(htf[0].volume).toBe(4000);
+		expect(htf[1].open).toBe(candles[4].open);
+		expect(htf[1].close).toBe(candles[7].close);
+	});
+
+	it('blocks actionable signals when expected value is negative or score is too low', () => {
+		const setup = {
+			strategyName: 'Low Quality Setup',
+			direction: 'LONG' as const,
+			entry: 100,
+			stopLoss: 98,
+			takeProfit: 102,
+			riskReward: 1.0,
+			confidence: 45,
+			reasons: [],
+			risks: []
+		};
+		const breakdown = {
+			trend: 45,
+			structure: 45,
+			momentum: 45,
+			volume: 45,
+			derivatives: 45,
+			volatility: 45,
+			consensus: 45,
+			total: 45
+		};
+		const gate = evaluateRiskAndNoTrade(setup, breakdown, false);
+		expect(gate.isValid).toBe(false);
+	});
+
+	it('marks low relative volume as WAIT gate inside generateSignal when candles are flat', () => {
+		const candles = makeCandles(220, 0.25).map((c, idx) => ({
+			...c,
+			volume: idx === 219 ? 50 : 1000
+		}));
+		const signal = generateSignal({
+			symbol: 'BTCUSDT',
+			timeframe: '1h',
+			candles
+		});
+		expect(['WAIT', 'NO_TRADE']).toContain(signal.direction);
+	});
+
+	it('derives UTC previous day and current day open levels without lookahead', () => {
+		const day1 = Date.UTC(2026, 0, 5, 12, 0, 0);
+		const day2 = Date.UTC(2026, 0, 6, 1, 0, 0);
+		const candles: Candle[] = [
+			{
+				symbol: 'BTCUSDT',
+				timeframe: '1h',
+				timestamp: day1,
+				open: 100,
+				high: 112,
+				low: 95,
+				close: 108,
+				volume: 1000
+			},
+			{
+				symbol: 'BTCUSDT',
+				timeframe: '1h',
+				timestamp: day2,
+				open: 109,
+				high: 115,
+				low: 107,
+				close: 114,
+				volume: 1200
+			}
+		];
+		const lv = deriveLevelsFromCandles(candles);
+		expect(lv.pdh).toBe(112);
+		expect(lv.pdl).toBe(95);
+		expect(lv.do).toBe(109);
+	});
+
+	it('snaps adaptive TP to realistic opposing liquidity and flags close walls', () => {
+		const candles = makeCandles(40, 0.5);
+		const structure = analyzeMarketStructure(candles);
+		const res = computeAdaptiveTarget({
+			direction: 'LONG',
+			entry: 100,
+			riskDistance: 2,
+			atr: 1,
+			structure,
+			levels: { pdh: 103.6, pdl: 96, do: 100, pwh: null, pwl: null, wo: null },
+			minR: 1.5,
+			maxR: 2.6
+		});
+		expect(res.targetLabel).toContain('PDH');
+		expect(res.takeProfit).toBeLessThan(103.6);
+		expect(res.riskReward).toBeGreaterThanOrEqual(1.5);
+	});
+
+	it('detects Bullish SFP against Previous Day Low (PDL)', () => {
+		const candles = makeCandles(20, 0);
+		candles[19] = {
+			symbol: 'BTCUSDT',
+			timeframe: '1h',
+			timestamp: candles[19].timestamp,
+			open: 101,
+			high: 102,
+			low: 94,
+			close: 100.5,
+			volume: 2000
+		};
+		const sfp = detectLiquiditySweep(candles, [], [], {
+			pdh: 110,
+			pdl: 96,
+			do: 100,
+			pwh: null,
+			pwl: null,
+			wo: null
+		});
+		expect(sfp.detected).toBe(true);
+		expect(sfp.type).toBe('BULLISH_SFP');
+		expect(sfp.sweepLevel).toBe(96);
+	});
+
+	it('ignores partial volume on forming candle when liveCandleOpen is true', () => {
+		const base = makeCandles(220, 0.5);
+		base[219] = { ...base[219], volume: 5 };
+		const closedRef = generateSignal({
+			symbol: 'BTCUSDT',
+			timeframe: '1h',
+			candles: base.slice(0, -1),
+			liveCandleOpen: false
+		});
+		const liveEval = generateSignal({
+			symbol: 'BTCUSDT',
+			timeframe: '1h',
+			candles: base,
+			liveCandleOpen: true
+		});
+		expect(liveEval.score).toBe(closedRef.score);
+	});
+
+	it('redistributes Spot weights cleanly instead of pinning 10% at neutral 50', () => {
+		const candles = makeCandles(220, 1);
+		const ind = computeIndicators(candles);
+		const reg = detectMarketRegime(candles, ind);
+		const spotScore = calculateSignalScore(
+			'LONG',
+			candles,
+			ind,
+			reg,
+			null,
+			'BULLISH',
+			null,
+			null,
+			[],
+			false
+		);
+		const neutralDerivScore = calculateSignalScore(
+			'LONG',
+			candles,
+			ind,
+			reg,
+			{
+				symbol: 'BTCUSDT',
+				openInterest: 0,
+				openInterestValue: 0,
+				fundingRate: 0.0005, // Crowded -> derivativesScore = 35
+				nextFundingTime: 0,
+				markPrice: 320,
+				indexPrice: 320,
+				priceChange24h: 0,
+				priceChangePercent24h: 0,
+				high24h: 320,
+				low24h: 100,
+				volume24h: 1000
+			},
+			'BULLISH',
+			null,
+			null,
+			[],
+			true
+		);
+		expect(spotScore.total).toBeGreaterThan(neutralDerivScore.total);
 	});
 });

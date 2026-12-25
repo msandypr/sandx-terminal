@@ -1,17 +1,22 @@
-import type { Candle, LiquiditySweepAnalysis } from '../types/market';
+import type { Candle, KeyPriceLevels, LiquiditySweepAnalysis } from '../types/market';
 import type { SwingPoint } from './structure';
 import { formatPrice } from '../utils';
 
+type SweepTarget = {
+	price: number;
+	label: string;
+};
+
 /**
  * Detect Liquidity Sweeps / Swing Failure Patterns (SFP)
- * An SFP occurs when price pierces a previous key swing high/low (triggering stop orders / liquidations),
- * but fails to hold and aggressively closes back inside the previous range.
- * This is one of the highest win-rate institutional setups in crypto perpetuals.
+ * Checks the last 2 swing highs/lows and key Daily/Weekly levels (PDH/PDL/PWH/PWL)
+ * for stop-runs that aggressively close back inside the prior range.
  */
 export function detectLiquiditySweep(
 	candles: Candle[],
 	swingHighs: SwingPoint[],
-	swingLows: SwingPoint[]
+	swingLows: SwingPoint[],
+	levels?: KeyPriceLevels | null
 ): LiquiditySweepAnalysis {
 	if (candles.length < 15) {
 		return {
@@ -24,48 +29,59 @@ export function detectLiquiditySweep(
 	}
 
 	const len = candles.length;
-	// Look at the last 3 candles for an active sweep
 	const recentCandles = candles.slice(-3);
 
-	// Check Bearish SFP (Sweep of Swing High)
-	if (swingHighs.length > 0) {
-		const targetHigh = swingHighs[swingHighs.length - 1];
+	const highTargets: SweepTarget[] = [];
+	const lowTargets: SweepTarget[] = [];
 
-		// Ensure the swing high is not part of the recent 3 candles
-		if (targetHigh.index < len - 3) {
-			for (const c of recentCandles) {
-				const isWickSweep = c.high > targetHigh.price && c.close < targetHigh.price;
-				const isSignificantWick = c.high - Math.max(c.open, c.close) > (c.high - c.low) * 0.35;
+	// Check last 2 swing highs/lows formed before the recent 3-bar sweep window.
+	for (const sh of swingHighs.slice(-2).reverse()) {
+		if (sh.index < len - 3) {
+			highTargets.push({ price: sh.price, label: 'swing high' });
+		}
+	}
+	for (const sl of swingLows.slice(-2).reverse()) {
+		if (sl.index < len - 3) {
+			lowTargets.push({ price: sl.price, label: 'swing low' });
+		}
+	}
 
-				if (isWickSweep && isSignificantWick) {
+	// Include major institutional liquidity pools (PDH/PWH & PDL/PWL).
+	if (levels?.pdh) highTargets.push({ price: levels.pdh, label: 'PDH' });
+	if (levels?.pwh) highTargets.push({ price: levels.pwh, label: 'PWH' });
+	if (levels?.pdl) lowTargets.push({ price: levels.pdl, label: 'PDL' });
+	if (levels?.pwl) lowTargets.push({ price: levels.pwl, label: 'PWL' });
+
+	for (const c of [...recentCandles].reverse()) {
+		const range = c.high - c.low;
+		if (range <= 0) continue;
+
+		const upperWick = c.high - Math.max(c.open, c.close);
+		const lowerWick = Math.min(c.open, c.close) - c.low;
+
+		if (upperWick > range * 0.35) {
+			for (const target of highTargets) {
+				if (c.high > target.price && c.close < target.price) {
 					return {
 						detected: true,
 						type: 'BEARISH_SFP',
-						sweepLevel: targetHigh.price,
-						label: `Bearish SFP ($${formatPrice(targetHigh.price)})`,
-						description: `Price swept buy-stops above key swing high ($${formatPrice(targetHigh.price)}) with upper wick rejection. High probability fakeout / reversal.`
+						sweepLevel: target.price,
+						label: `Bearish SFP ($${formatPrice(target.price)})`,
+						description: `Price swept buy-stops above ${target.label} ($${formatPrice(target.price)}) with upper wick rejection.`
 					};
 				}
 			}
 		}
-	}
 
-	// Check Bullish SFP (Sweep of Swing Low)
-	if (swingLows.length > 0) {
-		const targetLow = swingLows[swingLows.length - 1];
-
-		if (targetLow.index < len - 3) {
-			for (const c of recentCandles) {
-				const isWickSweep = c.low < targetLow.price && c.close > targetLow.price;
-				const isSignificantWick = Math.min(c.open, c.close) - c.low > (c.high - c.low) * 0.35;
-
-				if (isWickSweep && isSignificantWick) {
+		if (lowerWick > range * 0.35) {
+			for (const target of lowTargets) {
+				if (c.low < target.price && c.close > target.price) {
 					return {
 						detected: true,
 						type: 'BULLISH_SFP',
-						sweepLevel: targetLow.price,
-						label: `Bullish SFP ($${formatPrice(targetLow.price)})`,
-						description: `Price swept sell-stops below key swing low ($${formatPrice(targetLow.price)}) with lower wick absorption. Liquidation flush / reversal pattern.`
+						sweepLevel: target.price,
+						label: `Bullish SFP ($${formatPrice(target.price)})`,
+						description: `Price swept sell-stops below ${target.label} ($${formatPrice(target.price)}) with lower wick absorption.`
 					};
 				}
 			}

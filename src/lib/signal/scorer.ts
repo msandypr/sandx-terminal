@@ -19,7 +19,8 @@ export function calculateSignalScore(
 	htfBias?: 'BULLISH' | 'BEARISH' | 'NEUTRAL',
 	institutional?: InstitutionalAlpha | null,
 	ictBias?: IctBiasSummary | null,
-	orderBlocks?: OrderBlockZone[]
+	orderBlocks?: OrderBlockZone[],
+	hasDerivatives?: boolean
 ): SignalScoreBreakdown {
 	const currentPrice = candles[candles.length - 1].close;
 	const { ema20, ema50, ema200, rsi, atr, rvol } = indicators.latest;
@@ -219,15 +220,22 @@ export function calculateSignalScore(
 		}
 	}
 
-	const total = Math.round(
-		trendScore * 0.2 +
+	const useDerivativesWeight = Boolean(derivatives && hasDerivatives !== false);
+	const rawTotal = useDerivativesWeight
+		? trendScore * 0.2 +
 			structureScore * 0.2 +
 			momentumScore * 0.15 +
 			volumeScore * 0.15 +
 			derivativesScore * 0.1 +
 			volatilityScore * 0.1 +
 			htfScore * 0.1
-	);
+		: trendScore * 0.22 +
+			structureScore * 0.24 +
+			momentumScore * 0.16 +
+			volumeScore * 0.16 +
+			volatilityScore * 0.1 +
+			htfScore * 0.12;
+	const total = Math.round(rawTotal);
 
 	return {
 		trend: trendScore,
